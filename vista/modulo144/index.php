@@ -2,6 +2,19 @@
 // vista/modulo144/index.php
 require_once __DIR__ . '/../../config/security.php';
 
+// En las listas: 1) nombre del indicador, 2) fórmula del indicador
+if (!function_exists('m144_tituloIndicador')) {
+    function m144_tituloIndicador(array $i) {
+        foreach (['nombre_indicador', 'formula_medicion', 'nombre_borrador'] as $c) if (trim((string)($i[$c] ?? '')) !== '') return trim((string)$i[$c]);
+        return '';
+    }
+    function m144_formulaIndicadorHtml(array $i) {
+        $f = trim((string)($i['formula_medicion'] ?? ''));
+        if ($f === '' || $f === m144_tituloIndicador($i)) return '';
+        return '<div class="ind-formula" title="' . htmlspecialchars($f) . '">' . htmlspecialchars($f) . '</div>';
+    }
+}
+
 $basePath = Config::getBasePath();
 $baseUrl  = Config::getBaseUrl();
 
@@ -1062,6 +1075,7 @@ ob_start();
         .cn-tabla .cn-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
         .cn-nombre { font-weight: 600; max-width: 380px; }
         .cn-anio { font-weight: 800; color: #143163; }
+        .ind-formula { margin-top: 2px; font-size: .75rem; line-height: 1.35; color: #6E6E73; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
         .cn-lmp { display: inline-block; background: #E4EEF8; color: #1D71B8; font-weight: 700; font-size: .75rem; border-radius: 99px; padding: 3px 10px; white-space: nowrap; }
         .cn-estado { font-size: .75rem; font-weight: 700; border-radius: 99px; padding: 3px 10px; background: #FDF1D6; color: #8A5A00; }
         .cn-estado.ok { background: #E3F4EA; color: #1F8A4C; }
@@ -2155,7 +2169,7 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
                                         <div class="row align-items-center g-2">
                                             <div class="col-md-3">
                                                 <div class="lista-item-titulo <?php echo $linea_completa ? 'titulo-linea-completa' : ($linea_excedida ? 'titulo-linea-excedida' : ''); ?>">
-                                                    <?php echo htmlspecialchars(!empty(trim($borrador['formula_medicion'] ?? '')) ? $borrador['formula_medicion'] : $borrador['nombre_borrador']); ?>
+                                                    <?php echo htmlspecialchars(m144_tituloIndicador($borrador)); ?>
                                                     <?php if ($borrador['gestionado_facultades'] == 1): ?>
                                                     <span class="gestionado-indicador"><i class="fas fa-check-circle"></i> Gestionado</span>
                                                     <?php endif; ?>
@@ -2163,6 +2177,7 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
                                                     <span class="seguimiento-indicador"><i class="fas fa-check-circle"></i> Seguimiento</span>
                                                     <?php endif; ?>
                                                 </div>
+                                                <?php echo m144_formulaIndicadorHtml($borrador); ?>
                                                 <div class="lista-item-sub">
                                                     <?php if (!empty($borrador['anio'])): ?>
                                                     <i class="fas fa-calendar me-1"></i> Año: <?php echo $borrador['anio']; ?>
@@ -2390,7 +2405,7 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
                                         <div class="row align-items-center g-2">
                                             <div class="col-md-4">
                                                 <div class="lista-item-titulo <?php echo $linea_completa ? 'titulo-linea-completa' : ($linea_excedida ? 'titulo-linea-excedida' : ''); ?>">
-                                                    <?php echo htmlspecialchars(!empty(trim($publicado['formula_medicion'] ?? '')) ? $publicado['formula_medicion'] : $publicado['nombre_borrador']); ?>
+                                                    <?php echo htmlspecialchars(m144_tituloIndicador($publicado)); ?>
                                                     <?php if ($publicado['gestionado_facultades'] == 1): ?>
                                                     <span class="gestionado-indicador"><i class="fas fa-check-circle"></i> Gestionado</span>
                                                     <?php endif; ?>
@@ -2398,6 +2413,7 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
                                                     <span class="seguimiento-indicador"><i class="fas fa-check-circle"></i> Seguimiento</span>
                                                     <?php endif; ?>
                                                 </div>
+                                                <?php echo m144_formulaIndicadorHtml($publicado); ?>
                                                 <?php if (!empty($publicado['anio'])): ?>
                                                 <div class="lista-item-sub"><i class="fas fa-calendar me-1"></i> Año: <?php echo $publicado['anio']; ?></div>
                                                 <?php endif; ?>
@@ -2498,8 +2514,9 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
                                         <div class="row align-items-center g-2">
                                             <div class="col-md-4">
                                                 <div class="lista-item-titulo <?php echo $linea_completa ? 'titulo-linea-completa' : ($linea_excedida ? 'titulo-linea-excedida' : ''); ?>">
-                                                    <?php echo htmlspecialchars(!empty(trim($cancelado['formula_medicion'] ?? '')) ? $cancelado['formula_medicion'] : $cancelado['nombre_borrador']); ?>
+                                                    <?php echo htmlspecialchars(m144_tituloIndicador($cancelado)); ?>
                                                 </div>
+                                                <?php echo m144_formulaIndicadorHtml($cancelado); ?>
                                                 <?php if (!empty($cancelado['anio'])): ?>
                                                 <div class="lista-item-sub"><i class="fas fa-calendar me-1"></i> Año: <?php echo $cancelado['anio']; ?></div>
                                                 <?php endif; ?>
