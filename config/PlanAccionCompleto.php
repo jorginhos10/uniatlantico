@@ -56,6 +56,8 @@ class PlanAccionCompleto {
             foreach ($registros as $r) $max = max($max, (float)self::cantidad($r[$campo] ?? '', false));
             $escala[$campo] = $max > 1 ? 100 : 1; // si se guardan como 6 = 6 %, también el 1 es 1 %
         }
+        $objetivos = self::objetivosPlantilla($zip);
+        $calc = ['F' => [], 'S' => [], 'FAC' => []]; // resultado de las fórmulas, para que se vea aunque Excel no recalcule
         $gestionadas = []; // en el mismo orden en que la hoja de facultades las toma de Formulación (columna N = X)
         foreach (array_values($registros) as $i => $r) {
             $fila = 10 + $i;
@@ -92,6 +94,13 @@ class PlanAccionCompleto {
             $suyos = is_array($suyos) ? array_map([self::class, 'normalizar'], $suyos) : [];
             foreach (self::$planes as $col => $nombre) $f[$col] = in_array(self::normalizar($nombre), $suyos, true) ? 'X' : '';
             $formulacion[$fila] = $f;
+            $calc['F'][$fila] = ['A' => $i + 1, 'D' => $objetivos[self::llave($f['C'])] ?? ''];
+            $vista = $f + $calc['F'][$fila]; // la fila de Formulación tal como la ven las otras hojas
+            // Seguimiento repite las columnas de Formulación; desde la N van corridas una columna
+            foreach (['A' => 'A', 'B' => 'B', 'C' => 'C', 'D' => 'D', 'E' => 'E', 'F' => 'F', 'G' => 'G', 'H' => 'H', 'I' => 'I', 'J' => 'J', 'K' => 'K',
+                      'L' => 'L', 'M' => 'M', 'N' => 'O', 'O' => 'P', 'P' => 'Q', 'Q' => 'R', 'R' => 'S', 'S' => 'T', 'U' => 'U'] as $de => $origen) {
+                $calc['S'][$fila][$de] = $vista[$origen] ?? '';
+            }
             $formatos['F'][$fila] = array_fill_keys(['U', 'V', 'W'], $esPorc);
             $formatos['S'][$fila] = array_fill_keys(['V', 'W'], $esPorc);
 
@@ -104,7 +113,22 @@ class PlanAccionCompleto {
                 'AF' => self::semestres($r['acciones_fortalecimiento'] ?? '', $r['acciones_fortalecimiento_sem2'] ?? ''),
             ];
 
-            if ($gestionada && count($gestionadas) < self::MAX_GESTIONADAS) $gestionadas[] = [$porFacultad, $meta, $esPorc];
+            // Meta del plan (X, Y) y cumplimiento en Seguimiento, que la muestra en T
+            [$x, $y, $umbral] = self::consolidado($f['T'], $esPorc, $f['U'], $f['V'], $f['W']);
+            $calc['F'][$fila] += ['X' => $x, 'Y' => $y];
+            [$xs, $ys] = self::consolidado($f['T'], $esPorc, $f['U'], $seguimiento[$fila]['V'], $seguimiento[$fila]['W'], $umbral);
+            $calc['S'][$fila] += ['T' => $y, 'X' => $xs, 'Y' => $ys];
+
+            if ($gestionada && count($gestionadas) < self::MAX_GESTIONADAS) {
+                // La hoja de facultades trae de Formulación la fila de la actividad, con las columnas en este orden
+                $fac = ['A' => $i + 1];
+                foreach (['B' => 'A', 'C' => 'B', 'D' => 'C', 'E' => 'D', 'F' => 'E', 'G' => 'F', 'H' => 'H', 'I' => 'J', 'J' => 'K',
+                          'K' => 'L', 'L' => 'O', 'M' => 'P', 'N' => 'Q', 'O' => 'R', 'P' => 'S'] as $de => $origen) {
+                    $fac[$de] = $vista[$origen] ?? '';
+                }
+                $calc['FAC'][12 + count($gestionadas)] = $fac;
+                $gestionadas[] = [$porFacultad, $meta, $esPorc];
+            }
         }
 
         $facultades = [];
@@ -130,9 +154,9 @@ class PlanAccionCompleto {
         $colsFac = [];
         foreach (self::$facultades as $b => $clave) foreach ([0, 1, 3, 4, 5] as $d) $colsFac[] = self::letra(20 + 9 * $b + $d);
 
-        self::llenar($zip, self::HOJA_FORMULACION, $formulacion, $colsF, 10, 1010, 9 + max(1, $n), $formatos['F'], $estilos);
-        self::llenar($zip, self::HOJA_SEGUIMIENTO, $seguimiento, $colsS, 10, 1012, 9 + max(1, $n), $formatos['S'], $estilos);
-        self::llenar($zip, self::HOJA_FACULTADES, $facultades, $colsFac, 12, 261, 11 + max(1, count($facultades)), $formatos['FAC'], $estilos);
+        self::llenar($zip, self::HOJA_FORMULACION, $formulacion, $colsF, 10, 1010, 9 + max(1, $n), $formatos['F'], $estilos, $calc['F']);
+        self::llenar($zip, self::HOJA_SEGUIMIENTO, $seguimiento, $colsS, 10, 1012, 9 + max(1, $n), $formatos['S'], $estilos, $calc['S']);
+        self::llenar($zip, self::HOJA_FACULTADES, $facultades, $colsFac, 12, 261, 11 + max(1, count($facultades)), $formatos['FAC'], $estilos, $calc['FAC']);
         $zip->addFromString('xl/styles.xml', $estilos);
         self::formulado($zip);
         self::prepararRecalculo($zip, 9 + max(1, $n));
@@ -143,13 +167,13 @@ class PlanAccionCompleto {
 
     // Escribe los datos fila por fila; las filas de la tabla sin registro quedan vacías y ocultas.
     // También quita los resultados guardados de las fórmulas (eran los de la plantilla) para que no se vean datos ajenos.
-    private static function llenar(ZipArchive $zip, $ruta, array $datos, array $columnas, $primera, $ultima, $ultimaVisible, array $formatos, &$estilos) {
+    private static function llenar(ZipArchive $zip, $ruta, array $datos, array $columnas, $primera, $ultima, $ultimaVisible, array $formatos, &$estilos, array $calculados = []) {
         $xml = $zip->getFromName($ruta);
         if ($xml === false) throw new RuntimeException('La plantilla no tiene la hoja esperada.');
         $partes = explode('</row>', $xml);
         unset($xml);
         foreach ($partes as &$parte) {
-            $parte = preg_replace_callback('~<c ([^>]*?)(?<!/)>(<f(?:\s[^>]*?)?(?:/>|>[^<]*</f>))(?:<v>[^<]*</v>|<v/>)?</c>~', function ($m) {
+            $parte = preg_replace_callback('~<c ([^>]*?)(?<!/)>(<f(?:\s[^>]*?)?(?:/>|>[^<]*</f>))(?:<v(?:\s[^>]*)?(?:/>|>[^<]*</v>))?</c>~', function ($m) {
                 return '<c ' . preg_replace('~\s+t="[^"]*"~', '', $m[1]) . '>' . $m[2] . '</c>';
             }, $parte);
 
@@ -172,6 +196,10 @@ class PlanAccionCompleto {
                 }
                 $celdas[$idx] = self::celda($col . $num, $estilo, $valores[$col] ?? '');
             }
+            foreach ($calculados[$num] ?? [] as $col => $v) {
+                $idx = self::indice($col);
+                if (isset($celdas[$idx])) $celdas[$idx] = self::conResultado($celdas[$idx], $v);
+            }
             ksort($celdas);
 
             $visible = $num <= $ultimaVisible;
@@ -190,6 +218,58 @@ class PlanAccionCompleto {
         // Los comentarios de revisión de la plantilla pertenecen a sus filas originales
         $xml = preg_replace('~<legacyDrawing [^>]*/>~', '', $xml);
         $zip->addFromString($ruta, $xml);
+    }
+
+    // Lo mismo que las fórmulas de las columnas X e Y según el tipo de medición. $limite: en Seguimiento, la meta
+    // contra la que se cuentan los semestres de un indicador de tipo «Límite». Devuelve [valor, texto, valor redondeado].
+    private static function consolidado($tipo, $esPorc, $base, $s1, $s2, $limite = null) {
+        $numeros = function (array $v) { return array_values(array_filter($v, function ($n) { return is_int($n) || is_float($n); })); };
+        $semestres = $numeros([$s1, $s2]);
+        $promedio = $semestres ? array_sum($semestres) / count($semestres) : '';
+        switch (self::normalizar($tipo)) {
+            case 'acumulado': $x = array_sum($numeros([$base, $s1, $s2])); break;
+            case 'nuevo gestionado durante la vigencia': $x = array_sum($semestres); break;
+            case 'promedio': $x = $promedio; break;
+            case 'ultimo valor reportado': // la celda que está tantas columnas después de la base como semestres llenos haya
+                $x = [$base, $s1, $s2][($s1 !== '' ? 1 : 0) + ($s2 !== '' ? 1 : 0)];
+                if ($x === '') $x = 0;
+                break;
+            case 'limite':
+                if ($limite === null) $x = $promedio;
+                else $x = $semestres ? count(array_filter($semestres, function ($n) use ($limite) { return $n < $limite; })) / count($semestres) : '';
+                break;
+            default: $x = '';
+        }
+        if (!is_int($x) && !is_float($x)) return ['', '', 0];
+        if ($esPorc) return [$x, ($x < 0 ? '-' : '') . str_pad(number_format(abs($x) * 100, 2, ',', ''), 5, '0', STR_PAD_LEFT) . '%', round($x, 4)];
+        $entero = round($x);
+        return [$x, $x == 0 ? 0 : ($entero == 0 ? '' : number_format($entero, 0, ',', '.')), $entero];
+    }
+
+    // Guarda en una celda con fórmula el resultado que mostrará (la fórmula se conserva)
+    private static function conResultado($celda, $v) {
+        if ($v === null || $v === '' || strpos($celda, '<f') === false || substr($celda, -4) !== '</c>') return $celda;
+        if (is_int($v) || is_float($v)) return substr($celda, 0, -4) . '<v>' . json_encode(round($v, 10)) . '</v></c>';
+        $texto = htmlspecialchars(mb_substr(str_replace("\r\n", "\n", (string)$v), 0, 32000, 'UTF-8'), ENT_QUOTES | ENT_XML1 | ENT_SUBSTITUTE, 'UTF-8');
+        $texto = preg_replace('/[^\x{9}\x{A}\x{D}\x{20}-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]/u', '', $texto);
+        return '<c t="str" ' . preg_replace('~\st="[^"]*"(?=[^<]*>)~', '', substr($celda, 3, -4), 1) . '<v>' . $texto . '</v></c>';
+    }
+
+    // Objetivo de cada línea estratégica según la lista que consulta la fórmula de la columna D (Lists!A2:B6)
+    private static function objetivosPlantilla(ZipArchive $zip) {
+        preg_match_all('~<si>(.*?)</si>~s', (string)$zip->getFromName('xl/sharedStrings.xml'), $m);
+        $textos = [];
+        foreach ($m[1] as $si) {
+            preg_match_all('~<t(?:\s[^>]*)?>([^<]*)</t>~', $si, $t);
+            $textos[] = html_entity_decode(implode('', $t[1]), ENT_QUOTES | ENT_XML1, 'UTF-8');
+        }
+        $lista = (string)$zip->getFromName('xl/worksheets/sheet7.xml');
+        $celda = function ($ref) use ($lista, $textos) {
+            return preg_match('~<c r="' . $ref . '"[^>]*?t="s"[^>]*?><v>(\d+)</v>~', $lista, $v) ? ($textos[(int)$v[1]] ?? '') : '';
+        };
+        $res = [];
+        for ($i = 2; $i <= 6; $i++) if ($celda("A$i") !== '') $res[self::llave($celda("A$i"))] = $celda("B$i");
+        return $res;
     }
 
     // Mismo estilo de la celda (bordes, fuente, alineación) con formato de porcentaje o general
