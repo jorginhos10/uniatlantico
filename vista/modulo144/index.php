@@ -1187,10 +1187,21 @@ ob_start();
         .cnv-dh { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
         .cnv-dh h3 { margin: 0; font-size: 1.25rem; font-weight: 800; color: #143163; text-transform: uppercase; }
         .cnv-dh span { color: #5d667c; }
-        .cnv-sems { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-        .cnv-sem { border: 1px solid #dbe0ec; border-radius: 12px; background: #fff; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
-        .cnv-sem > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 11px 14px; background: #f4f6fb; border-bottom: 1px solid #dbe0ec; }
-        .cnv-sem > header h4 { margin: 0; font-size: 1rem; font-weight: 800; color: #143163; }
+        .cnv-pasos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 12px; }
+        .cnv-grupo { border: 1px solid #dbe0ec; border-radius: 12px; background: #f4f6fb; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+        .cnv-grupo-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 0 4px; }
+        .cnv-grupo-cab h4 { margin: 0; font-size: .9rem; font-weight: 800; color: #143163; }
+        .cnv-grupo-tris { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+        .cnv-paso { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; border: 2px solid #dbe0ec; border-radius: 10px; background: #fff; padding: 9px 11px; cursor: pointer; }
+        .cnv-paso:hover:not(:disabled) { border-color: #1D71B8; }
+        .cnv-paso[aria-current="true"] { border-color: #143163; box-shadow: 0 3px 10px rgba(20, 49, 99, .18); }
+        .cnv-paso:disabled { cursor: default; opacity: .55; }
+        .cnv-paso .n { font-weight: 800; font-size: .88rem; color: #143163; }
+        .cnv-paso .v { font-size: 1.3rem; font-weight: 800; line-height: 1; color: #8c93a6; font-variant-numeric: tabular-nums; }
+        .cnv-paso .v.ok { color: #237a4b; }
+        .cnv-tri { border: 1px solid #dbe0ec; border-radius: 12px; background: #fff; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+        .cnv-tri > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 11px 16px; background: #f4f6fb; border-bottom: 1px solid #dbe0ec; }
+        .cnv-tri > header h4 { margin: 0; font-size: 1.05rem; font-weight: 800; color: #143163; }
         .cnv-pill { font-size: .75rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #dbe0ec; color: #5d667c; white-space: nowrap; }
         .cnv-duelo { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
         .cnv-conc { background: #f4f6fb; }
@@ -1205,18 +1216,14 @@ ob_start();
         .cnv-t { font-size: .72rem; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: #5d667c; }
         .cnv-lado .cnx-in { font-size: 1.4rem; font-weight: 800; padding: 8px 12px; border-radius: 10px; }
         .cnv-lado .cnx-valor { font-size: 1.4rem; font-weight: 800; text-align: center; }
-        .cnv-sem .cnx-res { border-top: 1px solid #dbe0ec; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; justify-content: center; min-height: 62px; }
+        .cnv-tri .cnx-res { border-top: 1px solid #dbe0ec; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; justify-content: center; min-height: 62px; }
         .cnv-na { padding: 18px; text-align: center; }
-        .cnv-tri + .cnv-tri { border-top: 3px solid #dbe0ec; }
-        .cnv-tri-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; border-bottom: 1px dashed #dbe0ec; }
-        .cnv-tri-cab h5 { margin: 0; font-size: .9rem; font-weight: 800; color: #143163; }
-        .cnv-semval { margin-left: auto; font-size: .8rem; color: #5d667c; }
-        @media (max-width: 1000px) { .cnv-sems { grid-template-columns: minmax(0, 1fr); } }
+        .cnv-semval { font-size: .8rem; color: #5d667c; }
         @media (max-width: 760px) {
             .cnv-body { grid-template-columns: minmax(0, 1fr); }
             .cnv-rail { border-right: 0; border-bottom: 1px solid #dbe0ec; flex-direction: row; overflow-x: auto; }
             .cnv-rail h3 { display: none; }
-            .cnv-fi { min-width: 200px; }
+            .cnv-fi { min-width: 180px; grid-template-columns: minmax(0, 1fr); align-content: start; }
             .cnv-duelo { grid-template-columns: minmax(0, 1fr); }
             .cnv-lado + .cnv-lado { border-left: 0; border-top: 1px dashed #dbe0ec; }
         }
@@ -6928,6 +6935,7 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
         // Riel de facultades (con el estado de cada semestre) y, a la derecha, el debate de la facultad elegida
         const CN_TXT = { vacio: 'Sin valores', pendiente: 'Falta un valor', listo: 'Para concertar', enviado: 'Por aprobar', aprobado: 'Concertado' };
         let cnSel = 0;
+        let cnTri = 0; // trimestre visible (0 = elegir solo)
         function cnNombreCorto(n) { return String(n).replace(/^Facultad de (las? )?/i, '').replace(/^Facultad /i, ''); }
 
         function cnRailHtml(r) {
@@ -6969,7 +6977,7 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
             const puede = (f.puede_f || f.puede_v) && !c.cerrado;
             return '<div class="cnv-conc-v ok">' + cnFmt(c.final, unidad) + '</div><small>Ya está en el seguimiento por facultades</small>' +
                 (puede
-                    ? '<textarea class="cnx-txt" rows="2" ' + attrs + ' placeholder="Describe el valor concertado; es la descripción que queda en el seguimiento por facultades…" aria-label="Descripción del valor concertado">' + evalHtmlEscape(c.dc || '') + '</textarea>'
+                    ? '<textarea class="cnx-txt" rows="2" ' + attrs + ' placeholder="Describe el valor concertado…" title="Es la descripción que queda en el seguimiento por facultades" aria-label="Descripción del valor concertado">' + evalHtmlEscape(c.dc || '') + '</textarea>'
                     : (c.dc ? '<div class="cnx-desc-ro">' + evalHtmlEscape(c.dc) + '</div>' : '<div class="cnx-desc-ro cnx-nd">Sin descripción</div>'));
         }
 
@@ -6977,32 +6985,61 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
         function cnValorSemHtml(f, sem, tipo, unidad) {
             const vals = [sem * 2 - 1, sem * 2].map(function(t) { return f.tri[t].aprobado ? cnNum(f.tri[t].final) : null; });
             const v = combinarTrimestres(vals[0], vals[1], tipo);
-            return v === null ? 'Semestre sin concertar' : 'Valor del semestre <b>' + cnFmt(Math.round(v * 100) / 100, unidad) + '</b>';
+            return v === null ? 'Sin concertar' : 'Valor del semestre <b>' + cnFmt(Math.round(v * 100) / 100, unidad) + '</b>';
         }
 
-        function cnPanelHtml(r, f, sem) {
-            const tris = [sem * 2 - 1, sem * 2];
-            if (!f.tri[tris[0]].aplica) return '<article class="cnv-sem"><header><h4>Semestre ' + sem + '</h4></header><div class="cnx-nd cnv-na">No aplica en este indicador</div></article>';
-            return '<article class="cnv-sem" data-sem="' + sem + '"><header><h4>Semestre ' + sem + '</h4><span class="cnv-semval">' + cnValorSemHtml(f, sem, r.indicador.tipo, r.indicador.unidad) + '</span></header>' +
-                tris.map(function(t) { return cnTriHtml(r, f, t); }).join('') + '</article>';
+        // Trimestre que se muestra: se conserva el elegido; al abrir, el primero que espera una acción
+        function cnElegirTri(r, f) {
+            if (cnTri && f.tri[cnTri].aplica) return cnTri;
+            const aplican = CN_TRIS.filter(function(t) { return f.tri[t].aplica; });
+            const orden = (r.es_superadmin ? ['enviado', 'listo'] : ['listo']).concat(['pendiente']);
+            for (let i = 0; i < orden.length; i++) {
+                const t = aplican.filter(function(x) { return cnEstadoCelda(f.tri[x]) === orden[i]; })[0];
+                if (t) return t;
+            }
+            return aplican.filter(function(t) { return !f.tri[t].aprobado && !f.tri[t].cerrado; })[0] || aplican[0];
+        }
+
+        // Los cuatro trimestres, agrupados por semestre: estado y valor concertado de cada uno
+        function cnPasosHtml(r, f) {
+            const unidad = r.indicador.unidad;
+            return [1, 2].map(function(sem) {
+                const tris = [sem * 2 - 1, sem * 2], aplica = f.tri[tris[0]].aplica;
+                return '<div class="cnv-grupo"><div class="cnv-grupo-cab"><h4>Semestre ' + sem + '</h4><span class="cnv-semval">' +
+                    (aplica ? cnValorSemHtml(f, sem, r.indicador.tipo, unidad) : 'No aplica en este indicador') + '</span></div><div class="cnv-grupo-tris">' +
+                    tris.map(function(t) {
+                        const c = f.tri[t], e = cnEstadoCelda(c);
+                        return '<button type="button" class="cnv-paso" data-tri="' + t + '" aria-current="' + (t === cnTri) + '"' + (c.aplica ? '' : ' disabled') + '>' +
+                            '<span class="n">Trimestre ' + t + (c.cerrado ? ' <i class="fas fa-lock" title="Cerrado en el Plan de acción"></i>' : '') + '</span>' +
+                            '<span class="v' + (c.aprobado ? ' ok' : '') + '">' + (c.aprobado ? cnFmt(c.final, unidad) : '—') + '</span>' +
+                            '<span class="cnv-pill ' + (c.aplica ? e : '') + '">' + (c.aplica ? CN_TXT[e] : 'No aplica') + '</span></button>';
+                    }).join('') + '</div></div>';
+            }).join('');
         }
 
         function cnTriHtml(r, f, tri) {
             const c = f.tri[tri], unidad = r.indicador.unidad;
             const e = cnEstadoCelda(c);
-            return '<section class="cnv-tri" data-tri="' + tri + '"><div class="cnv-tri-cab"><h5>Trimestre ' + tri + (c.cerrado ? ' <i class="fas fa-lock" title="Cerrado en el Plan de acción"></i>' : '') + '</h5><span class="cnv-pill ' + e + '">' + CN_TXT[e] + '</span></div>' +
+            return '<article class="cnv-tri" data-tri="' + tri + '"><header><h4>Trimestre ' + tri + (c.cerrado ? ' <i class="fas fa-lock" title="Cerrado en el Plan de acción"></i>' : '') + '</h4><span class="cnv-pill ' + e + '">' + CN_TXT[e] + '</span></header>' +
                 '<div class="cnv-duelo">' +
                     '<div class="cnv-lado"><span class="cnv-t">Facultad</span>' + cnLadoHtml(f, tri, c, 'facultad', unidad) + cnEvBtn(f, tri, 'facultad') + '</div>' +
                     '<div class="cnv-lado"><span class="cnv-t">Vicerrectoría</span>' + cnLadoHtml(f, tri, c, 'vicerrectoria', unidad) + cnEvBtn(f, tri, 'vicerrectoria') + '</div>' +
                     '<div class="cnv-lado cnv-conc"><span class="cnv-t">Valor concertado</span><div class="cnv-conc-box">' + cnConcHtml(f, tri, c, unidad) + '</div></div>' +
                 '</div>' +
-                '<div class="cnx-res" data-fac="' + f.facultad_id + '" data-tri="' + tri + '">' + cnResultadoHtml(f, tri, c, r.es_superadmin, unidad) + '</div></section>';
+                '<div class="cnx-res" data-fac="' + f.facultad_id + '" data-tri="' + tri + '">' + cnResultadoHtml(f, tri, c, r.es_superadmin, unidad) + '</div></article>';
         }
 
         function cnDetalleHtml(r, f) {
+            cnTri = cnElegirTri(r, f);
             return '<div class="cnv-dh"><h3>' + evalHtmlEscape(f.nombre) + '</h3><span>' + (f.propuesta > 0 ? 'Meta propuesta ' + cnFmt(f.propuesta, r.indicador.unidad) : 'Sin meta propuesta') + '</span></div>' +
-                   '<div class="cnv-sems">' + cnPanelHtml(r, f, 1) + cnPanelHtml(r, f, 2) + '</div>';
+                   '<div class="cnv-pasos">' + cnPasosHtml(r, f) + '</div>' + cnTriHtml(r, f, cnTri);
         }
+
+        $(document).on('click', '#cnSemestres .cnv-paso', function() {
+            cnTri = parseInt($(this).data('tri'), 10);
+            const f = cnDatos.facultades.filter(function(x) { return x.facultad_id == cnSel; })[0];
+            if (f) $('#cnDet').html(cnDetalleHtml(cnDatos, f));
+        });
 
         function cnTablaUnica(r) {
             if (!r.facultades.length) return '<div class="cnx-nd cnx-sem-vacio">Ninguna facultad tiene meta ni seguimiento en este indicador.</div>';
@@ -7021,6 +7058,7 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
             p.find('.cnv-pill').attr('class', 'cnv-pill ' + e).text(CN_TXT[e]);
             p.find('.cnx-res').html(cnResultadoHtml(f, tri, c, cnDatos.es_superadmin, cnDatos.indicador.unidad));
             p.find('.cnv-conc-box').html(cnConcHtml(f, tri, c, cnDatos.indicador.unidad));
+            if (f.facultad_id == cnSel) $('#cnDet .cnv-pasos').html(cnPasosHtml(cnDatos, f));
             $('#cnRail').html(cnRailHtml(cnDatos));
         }
         $(document).on('click', '#cnSemestres .cnv-fi', function() {
@@ -7109,6 +7147,7 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
             cnIndicadorActual = parseInt(id, 10) || 0;
             if (!cnIndicadorActual) return;
             cnOrden = cnIdsVisibles();
+            cnTri = 0;
             $('#cnSemestres').html('<div class="cnx-nd cnx-sem-vacio">Cargando…</div>');
             $('#cnError').hide();
             $('#modalConcertacion').modal('show');
@@ -7119,6 +7158,7 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
             const pos = cnOrden.indexOf(cnIndicadorActual) + delta;
             if (pos < 0 || pos >= cnOrden.length) return;
             cnIndicadorActual = cnOrden[pos];
+            cnTri = 0;
             cnCargar();
         }
         $(document).on('click', '#cnPrev', function() { cnIr(-1); });
