@@ -689,6 +689,7 @@ $fl_etiquetas = [
                     <ul class="dropdown-menu dropdown-menu-end fl-menu">
                         <?php if ($perms_f144['informe']): ?>
                         <li><a class="dropdown-item" target="_blank" href="<?php echo Config::getBasePath(); ?>/FOR-DE-144?action=reporteSeguimiento&id=<?php echo $formulario['id']; ?>"><i class="fas fa-chart-line"></i> Reporte de seguimiento</a></li>
+                        <li><a class="dropdown-item" href="<?php echo Config::getBasePath(); ?>/FOR-DE-144?action=descargarPlanCompleto&id=<?php echo $formulario['id']; ?>"><i class="fas fa-file-excel"></i> Descargar plan de acción completo</a></li>
                         <?php endif; ?>
                         <?php if ($perms_f144['informe'] && ($perms_f144['editar'] || $perms_f144['eliminar'])): ?>
                         <li><hr class="dropdown-divider"></li>

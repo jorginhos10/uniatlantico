@@ -202,6 +202,47 @@ class FORDE144Controller {
         require_once 'vista/FOR-DE-144/reporte_seguimiento.php';
     }
 
+    // Plan de acción completo en el formato oficial FOR-DE-144 (todas sus hojas), con los datos del formulario
+    public function descargarPlanCompleto($id) {
+        if (!$this->puedeHacer('informe')) {
+            header('Location: ' . Config::getBasePath() . '/FOR-DE-144');
+            exit;
+        }
+        $formulario = empty($id) ? null : $this->model->getById($id);
+        if (!$formulario) {
+            http_response_code(404);
+            echo 'Formulario no encontrado';
+            return;
+        }
+        require_once 'modelo/Modulo144Model.php';
+        require_once 'config/PlanAccionCompleto.php';
+        @set_time_limit(180);
+        @ini_set('memory_limit', '256M');
+        try {
+            $modelo = new Modulo144Model();
+            $nombres = [];
+            foreach ($modelo->getFacultades() as $f) $nombres[(int)$f['id']] = $f['nombre'];
+            $registros = $modelo->getRegistrosParaPlantilla((int)$formulario['id']);
+            foreach ($registros as &$r) $r['distribucion'] = $modelo->getDistribucionFacultades((int)$r['id']);
+            unset($r);
+            $archivo = PlanAccionCompleto::generar($registros, $nombres, $formulario['anio'] ?? date('Y'));
+        } catch (Throwable $e) {
+            error_log('descargarPlanCompleto: ' . $e->getMessage());
+            http_response_code(500);
+            echo 'No se pudo generar el plan de acción: ' . htmlspecialchars($e->getMessage());
+            return;
+        }
+        $nombre = 'FOR-DE-144 ' . preg_replace('/[^\p{L}\p{N} ._-]+/u', ' ', (string)($formulario['titulo'] ?? 'Plan de accion')) . ' ' . date('Y-m-d') . '.xlsx';
+        while (ob_get_level() > 0) ob_end_clean();
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header("Content-Disposition: attachment; filename=\"FOR-DE-144.xlsx\"; filename*=UTF-8''" . rawurlencode($nombre));
+        header('Content-Length: ' . filesize($archivo));
+        header('Cache-Control: no-store');
+        readfile($archivo);
+        @unlink($archivo);
+        exit;
+    }
+
     // Trimestre al que se refiere un reporte: el de ?t=1..4 o, si no viene, el vigente del plan (T1 si aún no vence ninguno)
     private function trimestreDelReporte(array $formulario) {
         $t = (int)($_GET['t'] ?? 0);

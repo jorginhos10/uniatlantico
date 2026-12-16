@@ -307,6 +307,9 @@ switch ($action) {
                 $id = $_GET['id'] ?? ($urlParts[2] ?? 0);
                 $forde144Controller->reporteSeguimientoPage($id);
                 break;
+            case 'descargarPlanCompleto':
+                $forde144Controller->descargarPlanCompleto($id);
+                break;
 
             case 'reporteCumplidos':
                 $id = $_GET['id'] ?? ($urlParts[2] ?? 0);
