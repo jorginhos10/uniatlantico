@@ -1207,6 +1207,10 @@ ob_start();
         .cnv-lado .cnx-valor { font-size: 1.4rem; font-weight: 800; text-align: center; }
         .cnv-sem .cnx-res { border-top: 1px solid #dbe0ec; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; justify-content: center; min-height: 62px; }
         .cnv-na { padding: 18px; text-align: center; }
+        .cnv-tri + .cnv-tri { border-top: 3px solid #dbe0ec; }
+        .cnv-tri-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; border-bottom: 1px dashed #dbe0ec; }
+        .cnv-tri-cab h5 { margin: 0; font-size: .9rem; font-weight: 800; color: #143163; }
+        .cnv-semval { margin-left: auto; font-size: .8rem; color: #5d667c; }
         @media (max-width: 1000px) { .cnv-sems { grid-template-columns: minmax(0, 1fr); } }
         @media (max-width: 760px) {
             .cnv-body { grid-template-columns: minmax(0, 1fr); }
@@ -2687,10 +2691,13 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
                         $tot = [1 => 0, 2 => 0]; $ap = [1 => 0, 2 => 0];
                         $hayEnv = false; $hayListo = false; $hayPend = false;
                         foreach (($cnMat[$id] ?? []) as $cnFid => $cnD) {
-                            foreach ([1, 2] as $sem) {
+                            foreach ([1, 2, 3, 4] as $tri) {
+                                $sem = $tri <= 2 ? 1 : 2;
                                 if ($sem === 1 && $lim) continue;
-                                $h = (($cnD['seguimiento_sem' . $sem] ?? '') !== '' && $cnD['seguimiento_sem' . $sem] !== null) ? (float)$cnD['seguimiento_sem' . $sem] : null;
-                                $t = $cnTodas[$id][$cnFid][$sem] ?? null;
+                                // Lo reportado en el semestre vale para su primer trimestre mientras no haya ninguno aprobado
+                                $libre = $tri % 2 === 1 && empty($cnTodas[$id][$cnFid][$tri]['aprobado']) && empty($cnTodas[$id][$cnFid][$tri + 1]['aprobado']);
+                                $h = ($libre && ($cnD['seguimiento_sem' . $sem] ?? '') !== '' && $cnD['seguimiento_sem' . $sem] !== null) ? (float)$cnD['seguimiento_sem' . $sem] : null;
+                                $t = $cnTodas[$id][$cnFid][$tri] ?? null;
                                 $vf = ($t && $t['vf'] !== null) ? $t['vf'] : $h;
                                 $vv = $t ? $t['vv'] : null;
                                 $e = $cnEst($vf, $vv, $t && $t['aprobado'], $t && $t['enviado']);
@@ -4647,7 +4654,7 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
         // ── Evidencias del seguimiento: hasta 5 archivos por semestre, por indicador y por facultad ──
         let evFacultadActual = 0;
         let evSemestreActual = 1;
-        let evTrimestreActual = 0; // 1 a 4 en las evidencias del indicador; 0 en las de facultad y concertación
+        let evTrimestreActual = 0; // 1 a 4 en las evidencias del indicador y de concertación; 0 en las del seguimiento por facultades
         let evFormulacionConcertacion = 0; // distinto de 0: la ventana se abrió desde Concertaciones (facultad_id negativo = lado de la vicerrectoría)
         function evFormulacionId() { return evFormulacionConcertacion || $('#seguimiento_id').val(); }
 
@@ -4699,10 +4706,10 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
             $('#modalEvidencias').data('estado', r);
             if (evFormulacionConcertacion) {
                 const fidCn = Math.abs(evFacultadActual), ladoCn = evFacultadActual < 0 ? 'vicerrectoria' : 'facultad';
-                $('.cnv-ev[data-fac="' + fidCn + '"][data-sem="' + evSemestreActual + '"][data-lado="' + ladoCn + '"] .ev-n').text(archivos.length);
+                $('.cnv-ev[data-fac="' + fidCn + '"][data-tri="' + evTrimestreActual + '"][data-lado="' + ladoCn + '"] .ev-n').text(archivos.length);
                 if (typeof cnDatos !== 'undefined' && cnDatos) {
                     const fCn = cnDatos.facultades.filter(function(x) { return x.facultad_id == fidCn; })[0];
-                    if (fCn) fCn[ladoCn === 'facultad' ? 'ev_f' : 'ev_v'][evSemestreActual] = archivos.length;
+                    if (fCn) fCn[ladoCn === 'facultad' ? 'ev_f' : 'ev_v'][evTrimestreActual] = archivos.length;
                 }
             }
             else if (!evFacultadActual) $('#segEvTri' + evTrimestreActual).text(archivos.length);
@@ -4734,14 +4741,14 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
         }
 
         // Evidencias de un lado de la concertación: la facultad (facultad_id) o la vicerrectoría (facultad_id negativo)
-        function abrirEvidenciasCn(facultadId, semestre, lado) {
+        function abrirEvidenciasCn(facultadId, trimestre, lado) {
             if (!cnIndicadorActual) return;
             evFormulacionConcertacion = cnIndicadorActual;
             evFacultadActual = (lado === 'vicerrectoria' ? -1 : 1) * (parseInt(facultadId, 10) || 0);
-            evTrimestreActual = 0;
-            evSemestreActual = parseInt(semestre, 10) === 2 ? 2 : 1;
+            evTrimestreActual = parseInt(trimestre, 10) || 1;
+            evSemestreActual = evTrimestreActual <= 2 ? 1 : 2;
             const f = cnDatos.facultades.filter(function(x) { return x.facultad_id == facultadId; })[0];
-            $('#evTitulo').text('Evidencias · Semestre ' + evSemestreActual + ' · ' + (lado === 'vicerrectoria' ? 'Vicerrectoría' : 'Facultad') + (f ? ' · ' + cnNombreCorto(f.nombre) : ''));
+            $('#evTitulo').text('Evidencias · Trimestre ' + evTrimestreActual + ' (Semestre ' + evSemestreActual + ') · ' + (lado === 'vicerrectoria' ? 'Vicerrectoría' : 'Facultad') + (f ? ' · ' + cnNombreCorto(f.nombre) : ''));
             $('#evQuien').text(cnDatos.indicador.nombre);
             evMostrarError('');
             $('#evLista').empty();
@@ -4749,7 +4756,7 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
             $('#modalEvidencias').modal('show');
             evRecargar();
         }
-        $(document).on('click', '#cnSemestres .cnv-ev', function() { abrirEvidenciasCn($(this).data('fac'), $(this).data('sem'), $(this).data('lado')); });
+        $(document).on('click', '#cnSemestres .cnv-ev', function() { abrirEvidenciasCn($(this).data('fac'), $(this).data('tri'), $(this).data('lado')); });
 
         $(document).on('click', '#evBtnElegir', function() { $('#evInput').trigger('click'); });
 
@@ -6841,7 +6848,7 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
         }
 
         // Un lado (declarante): su valor y la descripción con la que lo explica. Quien puede colocarlo ve campos; los demás, solo lectura
-        function cnLadoHtml(f, sem, c, lado, unidad) {
+        function cnLadoHtml(f, tri, c, lado, unidad) {
             const esF = lado === 'facultad';
             const val = esF ? c.vf : c.vv;
             const desc = esF ? c.df : c.dv;
@@ -6849,7 +6856,7 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
             const quien = esF ? (c.uf ? 'Puesto por ' + c.uf + (c.ff ? ' · ' + c.ff : '') : (c.vf_propio ? '' : 'Valor reportado en el seguimiento'))
                               : (c.uv ? 'Puesto por ' + c.uv + (c.fv ? ' · ' + c.fv : '') : '');
             const nombre = esF ? 'facultad' : 'vicerrectoría';
-            const attrs = 'data-fac="' + f.facultad_id + '" data-sem="' + sem + '" data-lado="' + lado + '"';
+            const attrs = 'data-fac="' + f.facultad_id + '" data-tri="' + tri + '" data-lado="' + lado + '"';
             if (puede && !c.aprobado) {
                 return '<input type="number" step="0.01" class="cnx-in" ' + attrs + ' value="' + (val === null ? '' : val) + '" placeholder="Valor" title="' + evalHtmlEscape(quien) + '" aria-label="Valor de la ' + nombre + '">' +
                        '<textarea class="cnx-txt" rows="2" ' + attrs + ' placeholder="Descripción de la ' + nombre + '…" aria-label="Descripción de la ' + nombre + '">' + evalHtmlEscape(desc || '') + '</textarea>';
@@ -6863,16 +6870,16 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
             return Math.round((cnNum(a) || 0) * 100) === Math.round((cnNum(b) || 0) * 100);
         }
 
-        function cnResultadoHtml(f, sem, c, esSuper, unidad) {
+        function cnResultadoHtml(f, tri, c, esSuper, unidad) {
             const e = cnEstadoCelda(c);
-            // Semestre cerrado en el Plan de acción: la concertación también queda cerrada (solo se ve lo que ya está)
+            // Trimestre cerrado en el Plan de acción: la concertación también queda cerrada (solo se ve lo que ya está)
             if (c.cerrado) {
                 return (e === 'aprobado'
                     ? '<span class="cnx-estado fin"><i class="fas fa-check-circle"></i> Meta real <b>' + cnFmt(c.final, cnDatos ? cnDatos.indicador.unidad : '') + '</b></span>'
                     : '<span class="cnx-estado"><i class="fas fa-lock"></i> Concertación cerrada</span>') +
-                    '<span class="cnx-hint">El semestre ' + sem + ' está cerrado en el Plan de acción</span>';
+                    '<span class="cnx-hint">El trimestre ' + tri + ' está cerrado en el Plan de acción</span>';
             }
-            const attrs = 'data-fac="' + f.facultad_id + '" data-sem="' + sem + '"';
+            const attrs = 'data-fac="' + f.facultad_id + '" data-tri="' + tri + '"';
             const iguales = cnIguales(c.vf, c.vv);
             const hint = iguales ? 'Coinciden: al concertar pasa al seguimiento' : 'Difieren en ' + cnFmt(Math.abs((cnNum(c.vf) || 0) - (cnNum(c.vv) || 0)), '') + ': decide el superadministrador';
             if (e === 'aprobado') {
@@ -6904,10 +6911,11 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
             return '<span class="cnx-nd">Sin valores</span>';
         }
 
-        function cnConteoSem(r, sem) {
+        const CN_TRIS = [1, 2, 3, 4];
+        function cnConteoTri(r, tri) {
             const o = { total: 0, aprobado: 0, enviado: 0, listo: 0, pendiente: 0, iguales: 0 };
             r.facultades.forEach(function(f) {
-                const c = f.sem[sem];
+                const c = f.tri[tri];
                 if (!c.aplica) return;
                 const e = cnEstadoCelda(c);
                 if (e === 'vacio') return;
@@ -6915,12 +6923,6 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
                 if (e === 'enviado' && cnIguales(c.vf, c.vv)) o.iguales++;
             });
             return o;
-        }
-
-        function cnCabSemHtml(r, sem) {
-            const n = cnConteoSem(r, sem);
-            return '<h6>Semestre ' + sem + '</h6><span class="cnx-sem-cuenta">' + (n.total ? n.aprobado + ' de ' + n.total + ' aprobados' + (n.enviado ? ' · ' + n.enviado + ' por aprobar' : '') : 'Sin valores todavía') + '</span>' +
-                   (r.es_superadmin && n.iguales > 1 ? '<button type="button" class="cnx-btn verde" data-acc="aprobar-todo" data-sem="' + sem + '">Aprobar los ' + n.iguales + ' que coinciden</button>' : '');
         }
 
         // Riel de facultades (con el estado de cada semestre) y, a la derecha, el debate de la facultad elegida
@@ -6932,34 +6934,34 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
             const unidad = r.indicador.unidad;
             let h = '<h3>Facultades · ' + r.facultades.length + '</h3>';
             r.facultades.forEach(function(f) {
-                const dots = [1, 2].map(function(s) {
-                    const c = f.sem[s];
-                    if (!c.aplica) return '<span class="cnv-dot nd" title="Semestre ' + s + ': no aplica">S' + s + '</span>';
+                const dots = CN_TRIS.map(function(t) {
+                    const c = f.tri[t];
+                    if (!c.aplica) return '<span class="cnv-dot nd" title="Trimestre ' + t + ': no aplica">T' + t + '</span>';
                     const e = cnEstadoCelda(c);
-                    return '<span class="cnv-dot ' + e + '" title="Semestre ' + s + ': ' + CN_TXT[e] + '">S' + s + '</span>';
+                    return '<span class="cnv-dot ' + e + '" title="Trimestre ' + t + ': ' + CN_TXT[e] + '">T' + t + '</span>';
                 }).join('');
                 h += '<button type="button" class="cnv-fi" data-fac="' + f.facultad_id + '" aria-current="' + (f.facultad_id == cnSel) + '">' +
                      '<span class="n">' + evalHtmlEscape(cnNombreCorto(f.nombre)) + '</span><span class="cnv-dots">' + dots + '</span>' +
                      '<small>' + (f.propuesta > 0 ? 'Meta ' + cnFmt(f.propuesta, unidad) : 'Sin meta') + '</small></button>';
             });
             if (r.es_superadmin) {
-                [1, 2].forEach(function(s) {
-                    const n = cnConteoSem(r, s);
-                    if (n.iguales > 1) h += '<button type="button" class="cnx-btn verde" data-acc="aprobar-todo" data-sem="' + s + '">Semestre ' + s + ': aprobar los ' + n.iguales + ' que coinciden</button>';
+                CN_TRIS.forEach(function(t) {
+                    const n = cnConteoTri(r, t);
+                    if (n.iguales > 1) h += '<button type="button" class="cnx-btn verde" data-acc="aprobar-todo" data-tri="' + t + '">Trimestre ' + t + ': aprobar los ' + n.iguales + ' que coinciden</button>';
                 });
             }
             return h;
         }
 
-        function cnEvBtn(f, sem, lado) {
-            const n = (lado === 'facultad' ? f.ev_f : f.ev_v)[sem] || 0;
-            return '<button type="button" class="seg-ev-btn cnv-ev" data-fac="' + f.facultad_id + '" data-sem="' + sem + '" data-lado="' + lado + '" title="Evidencias del semestre ' + sem + ' (hasta 5 archivos)" aria-label="Evidencias de ' + (lado === 'facultad' ? 'la facultad' : 'la vicerrectoría') + ', semestre ' + sem + '">' +
+        function cnEvBtn(f, tri, lado) {
+            const n = (lado === 'facultad' ? f.ev_f : f.ev_v)[tri] || 0;
+            return '<button type="button" class="seg-ev-btn cnv-ev" data-fac="' + f.facultad_id + '" data-tri="' + tri + '" data-lado="' + lado + '" title="Evidencias del trimestre ' + tri + ' (hasta 5 archivos)" aria-label="Evidencias de ' + (lado === 'facultad' ? 'la facultad' : 'la vicerrectoría') + ', trimestre ' + tri + '">' +
                    '<i class="fas fa-plus"></i><span>Evidencias</span><span class="ev-n">' + n + '</span></button>';
         }
 
         // Cuadro de solo lectura: lo que quedó concertado y pasó al seguimiento por facultades
-        function cnConcHtml(f, sem, c, unidad) {
-            const attrs = 'data-fac="' + f.facultad_id + '" data-sem="' + sem + '" data-lado="concertado"';
+        function cnConcHtml(f, tri, c, unidad) {
+            const attrs = 'data-fac="' + f.facultad_id + '" data-tri="' + tri + '" data-lado="concertado"';
             if (!c.aprobado) {
                 return '<div class="cnv-conc-v">—</div><small>Se asigna al concertar</small>' +
                        '<textarea class="cnx-txt" rows="2" disabled placeholder="Se habilita al concertar el valor" aria-label="Descripción del valor concertado"></textarea>';
@@ -6971,17 +6973,30 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
                     : (c.dc ? '<div class="cnx-desc-ro">' + evalHtmlEscape(c.dc) + '</div>' : '<div class="cnx-desc-ro cnx-nd">Sin descripción</div>'));
         }
 
+        // Valor del semestre con sus trimestres aprobados (misma regla del seguimiento)
+        function cnValorSemHtml(f, sem, tipo, unidad) {
+            const vals = [sem * 2 - 1, sem * 2].map(function(t) { return f.tri[t].aprobado ? cnNum(f.tri[t].final) : null; });
+            const v = combinarTrimestres(vals[0], vals[1], tipo);
+            return v === null ? 'Semestre sin concertar' : 'Valor del semestre <b>' + cnFmt(Math.round(v * 100) / 100, unidad) + '</b>';
+        }
+
         function cnPanelHtml(r, f, sem) {
-            const c = f.sem[sem], unidad = r.indicador.unidad;
-            if (!c.aplica) return '<article class="cnv-sem"><header><h4>Semestre ' + sem + '</h4></header><div class="cnx-nd cnv-na">No aplica en este indicador</div></article>';
+            const tris = [sem * 2 - 1, sem * 2];
+            if (!f.tri[tris[0]].aplica) return '<article class="cnv-sem"><header><h4>Semestre ' + sem + '</h4></header><div class="cnx-nd cnv-na">No aplica en este indicador</div></article>';
+            return '<article class="cnv-sem" data-sem="' + sem + '"><header><h4>Semestre ' + sem + '</h4><span class="cnv-semval">' + cnValorSemHtml(f, sem, r.indicador.tipo, r.indicador.unidad) + '</span></header>' +
+                tris.map(function(t) { return cnTriHtml(r, f, t); }).join('') + '</article>';
+        }
+
+        function cnTriHtml(r, f, tri) {
+            const c = f.tri[tri], unidad = r.indicador.unidad;
             const e = cnEstadoCelda(c);
-            return '<article class="cnv-sem" data-sem="' + sem + '"><header><h4>Semestre ' + sem + (c.cerrado ? ' <i class="fas fa-lock" title="Cerrado en el Plan de acción"></i>' : '') + '</h4><span class="cnv-pill ' + e + '">' + CN_TXT[e] + '</span></header>' +
+            return '<section class="cnv-tri" data-tri="' + tri + '"><div class="cnv-tri-cab"><h5>Trimestre ' + tri + (c.cerrado ? ' <i class="fas fa-lock" title="Cerrado en el Plan de acción"></i>' : '') + '</h5><span class="cnv-pill ' + e + '">' + CN_TXT[e] + '</span></div>' +
                 '<div class="cnv-duelo">' +
-                    '<div class="cnv-lado"><span class="cnv-t">Facultad</span>' + cnLadoHtml(f, sem, c, 'facultad', unidad) + cnEvBtn(f, sem, 'facultad') + '</div>' +
-                    '<div class="cnv-lado"><span class="cnv-t">Vicerrectoría</span>' + cnLadoHtml(f, sem, c, 'vicerrectoria', unidad) + cnEvBtn(f, sem, 'vicerrectoria') + '</div>' +
-                    '<div class="cnv-lado cnv-conc"><span class="cnv-t">Valor concertado</span><div class="cnv-conc-box">' + cnConcHtml(f, sem, c, unidad) + '</div></div>' +
+                    '<div class="cnv-lado"><span class="cnv-t">Facultad</span>' + cnLadoHtml(f, tri, c, 'facultad', unidad) + cnEvBtn(f, tri, 'facultad') + '</div>' +
+                    '<div class="cnv-lado"><span class="cnv-t">Vicerrectoría</span>' + cnLadoHtml(f, tri, c, 'vicerrectoria', unidad) + cnEvBtn(f, tri, 'vicerrectoria') + '</div>' +
+                    '<div class="cnv-lado cnv-conc"><span class="cnv-t">Valor concertado</span><div class="cnv-conc-box">' + cnConcHtml(f, tri, c, unidad) + '</div></div>' +
                 '</div>' +
-                '<div class="cnx-res" data-fac="' + f.facultad_id + '" data-sem="' + sem + '">' + cnResultadoHtml(f, sem, c, r.es_superadmin, unidad) + '</div></article>';
+                '<div class="cnx-res" data-fac="' + f.facultad_id + '" data-tri="' + tri + '">' + cnResultadoHtml(f, tri, c, r.es_superadmin, unidad) + '</div></section>';
         }
 
         function cnDetalleHtml(r, f) {
@@ -7000,12 +7015,12 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
         }
 
         // Tras guardar un valor: actualiza el estado y la acción del panel y el riel, sin tocar los campos
-        function cnRefrescarPanel(f, sem) {
-            const c = f.sem[sem], e = cnEstadoCelda(c);
-            const p = $('.cnv-sem[data-sem="' + sem + '"]');
+        function cnRefrescarPanel(f, tri) {
+            const c = f.tri[tri], e = cnEstadoCelda(c);
+            const p = $('.cnv-tri[data-tri="' + tri + '"]');
             p.find('.cnv-pill').attr('class', 'cnv-pill ' + e).text(CN_TXT[e]);
-            p.find('.cnx-res').html(cnResultadoHtml(f, sem, c, cnDatos.es_superadmin, cnDatos.indicador.unidad));
-            p.find('.cnv-conc-box').html(cnConcHtml(f, sem, c, cnDatos.indicador.unidad));
+            p.find('.cnx-res').html(cnResultadoHtml(f, tri, c, cnDatos.es_superadmin, cnDatos.indicador.unidad));
+            p.find('.cnv-conc-box').html(cnConcHtml(f, tri, c, cnDatos.indicador.unidad));
             $('#cnRail').html(cnRailHtml(cnDatos));
         }
         $(document).on('click', '#cnSemestres .cnv-fi', function() {
@@ -7019,9 +7034,9 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
         function cnActualizarLista(r) {
             const t = [0, 0, 0], ap = [0, 0, 0];
             let env = 0, listo = 0, pend = 0;
-            [1, 2].forEach(function(s) {
-                const n = cnConteoSem(r, s);
-                t[s] = n.total; ap[s] = n.aprobado; env += n.enviado; listo += n.listo; pend += n.pendiente;
+            CN_TRIS.forEach(function(tri) {
+                const n = cnConteoTri(r, tri), s = Math.ceil(tri / 2);
+                t[s] += n.total; ap[s] += n.aprobado; env += n.enviado; listo += n.listo; pend += n.pendiente;
             });
             let estado = 'sinreporte';
             if (t[1] + t[2] > 0) estado = env ? 'enviado' : (listo ? 'listo' : (pend ? 'pendiente' : 'aprobado'));
@@ -7062,7 +7077,7 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
                 (r.indicador.lmp ? '<span class="cn-lmp">' + evalHtmlEscape(r.indicador.lmp) + '</span>' : '') +
                 (r.indicador.tipo ? '<span class="cnx-dato">' + evalHtmlEscape(r.indicador.tipo) + '</span>' : '') +
                 (r.ver_todas && r.indicador.meta !== null && r.indicador.meta !== undefined && r.indicador.meta !== '' ? '<span class="cnx-dato">Meta general <b>' + cnFmt(r.indicador.meta, unidad) + '</b></span>' : '') +
-                (r.ver_todas ? '<span class="cnx-dato">' + evalHtmlEscape(nomDep) + ' reporta: Sem 1 <b>' + cnFmt(dep.s1, unidad) + '</b> · Sem 2 <b>' + cnFmt(dep.s2, unidad) + '</b></span>' : ''));
+                (r.ver_todas ? '<span class="cnx-dato">' + evalHtmlEscape(nomDep) + ' reporta: ' + CN_TRIS.map(function(t) { return 'T' + t + ' <b>' + cnFmt((dep.t || {})[t], unidad) + '</b>'; }).join(' · ') + '</span>' : ''));
             $('#cnResumenDep').empty();
             $('#cnAyuda').text(r.ver_todas
                 ? 'La facultad y la vicerrectoría colocan cada una su valor para debatir cuál es la meta real. Si coinciden, al concertar pasa al seguimiento; si difieren, decide el superadministrador.' + (r.puede_concertar ? ' Escribe tu valor en tu columna; se guarda al salir del campo.' : '')
@@ -7112,10 +7127,10 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
         // Guarda el valor de un lado al salir del campo (Enter o clic fuera) y refresca solo esa fila
         $(document).on('change', '#cnSemestres .cnx-in, #cnSemestres .cnx-txt', function() {
             const el = $(this);
-            const fac = el.data('fac'), sem = el.data('sem'), lado = el.data('lado');
+            const fac = el.data('fac'), tri = el.data('tri'), lado = el.data('lado');
             const texto = el.val();
             const esDescripcion = el.hasClass('cnx-txt');
-            const datos = { formulacion_id: cnIndicadorActual, facultad_id: fac, semestre: sem, lado: lado };
+            const datos = { formulacion_id: cnIndicadorActual, facultad_id: fac, trimestre: tri, lado: lado };
             datos[esDescripcion ? 'descripcion' : 'valor'] = texto;
             el.prop('disabled', true);
             $.post(basePath + '/modulo144/guardarConcertacion', datos, function(r) {
@@ -7123,11 +7138,11 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
                 if (!r.success) { $('#cnError').text(r.message || 'No se pudo guardar').show(); cnCargar(); return; }
                 $('#cnError').hide();
                 const f = cnDatos.facultades.filter(function(x) { return x.facultad_id == fac; })[0];
-                const c = f.sem[sem], n = cnNum(texto);
+                const c = f.tri[tri], n = cnNum(texto);
                 if (esDescripcion) { if (lado === 'facultad') { c.df = texto; c.df_propia = true; } else if (lado === 'concertado') { c.dc = texto; } else { c.dv = texto; } return; }
                 if (lado === 'facultad') { c.vf = n === null ? c.hecha : n; c.vf_propio = n !== null; } else { c.vv = n; }
                 c.enviado = false; c.rechazado = false; // cambiar un valor obliga a concertar de nuevo
-                cnRefrescarPanel(f, sem);
+                cnRefrescarPanel(f, tri);
                 cnActualizarLista(cnDatos);
             }, 'json').fail(function() { el.prop('disabled', false); $('#cnError').text('Error de conexión con el servidor').show(); });
         });
@@ -7154,24 +7169,24 @@ require_once __DIR__ . '/../complementos/header.php'; ?>
             };
             btn.prop('disabled', true);
             if (acc === 'aprobar-todo') {
-                const sem = btn.data('sem');
+                const tri = btn.data('tri');
                 const pend = cnDatos.facultades.filter(function(f) {
-                    const c = f.sem[sem];
+                    const c = f.tri[tri];
                     return c.aplica && cnEstadoCelda(c) === 'enviado' && cnIguales(c.vf, c.vv);
                 });
                 (function siguiente(i) {
                     if (i >= pend.length) { cnCargar(); return; }
-                    post('aprobarConcertacion', { facultad_id: pend[i].facultad_id, semestre: sem, aprobado: 1, esperado: cnNum(pend[i].sem[sem].vf) }).done(function(r) { if (!r.success) { fallo(r.message); return; } siguiente(i + 1); })
+                    post('aprobarConcertacion', { facultad_id: pend[i].facultad_id, trimestre: tri, aprobado: 1, esperado: cnNum(pend[i].tri[tri].vf) }).done(function(r) { if (!r.success) { fallo(r.message); return; } siguiente(i + 1); })
                         .fail(function() { fallo('Error de conexión con el servidor'); });
                 })(0);
                 return;
             }
-            const fac = btn.data('fac'), sem = btn.data('sem');
+            const fac = btn.data('fac'), tri = btn.data('tri');
             let req;
-            if (acc === 'enviar') req = post('enviarConcertacion', { facultad_id: fac, semestre: sem });
-            else if (acc === 'aprobar') req = post('aprobarConcertacion', { facultad_id: fac, semestre: sem, aprobado: 1, elige: btn.data('elige') || '', esperado: btn.attr('data-esperado') || '' });
-            else if (acc === 'rechazar') req = post('aprobarConcertacion', { facultad_id: fac, semestre: sem, rechazar: 1 });
-            else if (acc === 'quitar') req = post('aprobarConcertacion', { facultad_id: fac, semestre: sem, aprobado: 0 });
+            if (acc === 'enviar') req = post('enviarConcertacion', { facultad_id: fac, trimestre: tri });
+            else if (acc === 'aprobar') req = post('aprobarConcertacion', { facultad_id: fac, trimestre: tri, aprobado: 1, elige: btn.data('elige') || '', esperado: btn.attr('data-esperado') || '' });
+            else if (acc === 'rechazar') req = post('aprobarConcertacion', { facultad_id: fac, trimestre: tri, rechazar: 1 });
+            else if (acc === 'quitar') req = post('aprobarConcertacion', { facultad_id: fac, trimestre: tri, aprobado: 0 });
             else { btn.prop('disabled', false); return; }
             req.done(function(r) {
                 if (!r.success) { fallo(r.message); return; }

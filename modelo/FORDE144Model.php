@@ -219,21 +219,27 @@ class FORDE144Model {
     // todavía no está concertado y aprobado aporta 0 %. Devuelve [['facultad', 'metas', 'concertados', 'indicadores_80', 'cumplimiento']].
     public function getInformeFacultades($formulario_id) {
         try {
+            require_once __DIR__ . '/Modulo144Model.php';
+            (new Modulo144Model())->asegurarTablaConcertaciones();
             $stmt = $this->db->prepare(
                 "SELECT d.formulacion_id, d.facultad_id, fa.nombre AS facultad, d.distribucion, f.tipo_medicion,
-                        c1.valor_final AS v1, c2.valor_final AS v2
+                        c1.valor_final AS t1, c2.valor_final AS t2, c3.valor_final AS t3, c4.valor_final AS t4
                  FROM formulacion_distribucion_facultad_144 d
                  JOIN formulacion_144 f ON f.id = d.formulacion_id AND f.formulario_id = :fid AND f.estado_formulacion = 2
                  JOIN facultades fa ON fa.id = d.facultad_id
-                 LEFT JOIN concertaciones_144 c1 ON c1.formulacion_id = d.formulacion_id AND c1.facultad_id = d.facultad_id AND c1.semestre = 1 AND c1.aprobado = 1
-                 LEFT JOIN concertaciones_144 c2 ON c2.formulacion_id = d.formulacion_id AND c2.facultad_id = d.facultad_id AND c2.semestre = 2 AND c2.aprobado = 1
+                 LEFT JOIN concertaciones_144 c1 ON c1.formulacion_id = d.formulacion_id AND c1.facultad_id = d.facultad_id AND c1.trimestre = 1 AND c1.aprobado = 1
+                 LEFT JOIN concertaciones_144 c2 ON c2.formulacion_id = d.formulacion_id AND c2.facultad_id = d.facultad_id AND c2.trimestre = 2 AND c2.aprobado = 1
+                 LEFT JOIN concertaciones_144 c3 ON c3.formulacion_id = d.formulacion_id AND c3.facultad_id = d.facultad_id AND c3.trimestre = 3 AND c3.aprobado = 1
+                 LEFT JOIN concertaciones_144 c4 ON c4.formulacion_id = d.formulacion_id AND c4.facultad_id = d.facultad_id AND c4.trimestre = 4 AND c4.aprobado = 1
                  WHERE d.distribucion > 0"
             );
             $stmt->execute([':fid' => (int)$formulario_id]);
             $por = [];
             foreach ($stmt->fetchAll() as $r) {
-                $v1 = $r['v1'] === null ? null : (float)$r['v1'];
-                $v2 = $r['v2'] === null ? null : (float)$r['v2'];
+                $t = [];
+                foreach ([1, 2, 3, 4] as $n) $t[$n] = $r['t' . $n] === null ? null : (float)$r['t' . $n];
+                $v1 = Modulo144Model::combinarTrimestres($t[1], $t[2], $r['tipo_medicion']);
+                $v2 = Modulo144Model::combinarTrimestres($t[3], $t[4], $r['tipo_medicion']);
                 $meta = (float)$r['distribucion'];
                 $logrado = null;
                 if ($v1 !== null || $v2 !== null) {

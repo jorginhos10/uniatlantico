@@ -309,21 +309,27 @@ $concFac = []; // id de indicador => ['c1' =>, 'c2' => (concertado y aprobado), 
 if ($pdo && $plan && !$veTodo) {
     try {
         require_once __DIR__ . '/../../modelo/Modulo144Model.php';
-        $misFacultades = array_map('intval', (new Modulo144Model())->getFacultadesDelUsuario($uid, $ucargo));
+        $modelo144 = new Modulo144Model();
+        $misFacultades = array_map('intval', $modelo144->getFacultadesDelUsuario($uid, $ucargo));
         if ($misFacultades) {
             $in = implode(',', $misFacultades);
+            $modelo144->asegurarTablaConcertaciones();
             $q = $pdo->prepare(
                 "SELECT d.formulacion_id, d.distribucion AS d, d.seguimiento_sem1 AS s1, d.seguimiento_sem2 AS s2,
-                        c1.valor_final AS c1, c2.valor_final AS c2
+                        f.tipo_medicion, c1.valor_final AS t1, c2.valor_final AS t2, c3.valor_final AS t3, c4.valor_final AS t4
                  FROM formulacion_distribucion_facultad_144 d
                  JOIN formulacion_144 f ON f.id = d.formulacion_id AND f.formulario_id = :fid AND f.estado_formulacion = 2
-                 LEFT JOIN concertaciones_144 c1 ON c1.formulacion_id = d.formulacion_id AND c1.facultad_id = d.facultad_id AND c1.semestre = 1 AND c1.aprobado = 1
-                 LEFT JOIN concertaciones_144 c2 ON c2.formulacion_id = d.formulacion_id AND c2.facultad_id = d.facultad_id AND c2.semestre = 2 AND c2.aprobado = 1
-                 WHERE d.facultad_id IN ($in) AND (d.distribucion > 0 OR c1.valor_final IS NOT NULL OR c2.valor_final IS NOT NULL)"
+                 LEFT JOIN concertaciones_144 c1 ON c1.formulacion_id = d.formulacion_id AND c1.facultad_id = d.facultad_id AND c1.trimestre = 1 AND c1.aprobado = 1
+                 LEFT JOIN concertaciones_144 c2 ON c2.formulacion_id = d.formulacion_id AND c2.facultad_id = d.facultad_id AND c2.trimestre = 2 AND c2.aprobado = 1
+                 LEFT JOIN concertaciones_144 c3 ON c3.formulacion_id = d.formulacion_id AND c3.facultad_id = d.facultad_id AND c3.trimestre = 3 AND c3.aprobado = 1
+                 LEFT JOIN concertaciones_144 c4 ON c4.formulacion_id = d.formulacion_id AND c4.facultad_id = d.facultad_id AND c4.trimestre = 4 AND c4.aprobado = 1
+                 WHERE d.facultad_id IN ($in) AND (d.distribucion > 0 OR COALESCE(c1.valor_final, c2.valor_final, c3.valor_final, c4.valor_final) IS NOT NULL)"
             );
             $q->execute([':fid' => (int)$plan['id']]);
             $num = function ($v) { return $v === null || $v === '' ? null : (float)$v; };
             foreach ($q->fetchAll() as $x) {
+                $x['c1'] = Modulo144Model::combinarTrimestres($num($x['t1']), $num($x['t2']), $x['tipo_medicion']);
+                $x['c2'] = Modulo144Model::combinarTrimestres($num($x['t3']), $num($x['t4']), $x['tipo_medicion']);
                 $k = (int)$x['formulacion_id'];
                 $c = $concFac[$k] ?? ['d' => null, 'c1' => null, 'c2' => null, 's1' => null, 's2' => null];
                 foreach (['d', 'c1', 'c2', 's1', 's2'] as $col) {

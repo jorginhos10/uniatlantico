@@ -1097,15 +1097,20 @@ class Modulo144Controller {
         // Meta de cada facultad cuando la formulación no le asignó distribución: lo concertado (valor final aprobado o, si no, el de vicerrectoría),
         // sumando los semestres; y la meta anual del indicador, para compararla con lo distribuido
         $metasConcertadas = [];
-        foreach ($this->model->getConcertaciones($formulacionId) as $facId => $sems) {
-            $suma = null;
-            foreach ($sems as $c) {
+        $item = $this->model->getById('formulacion', $formulacionId) ?: [];
+        foreach ($this->model->getConcertaciones($formulacionId) as $facId => $trims) {
+            $vals = [];
+            foreach ($trims as $t => $c) {
                 $v = (int)($c['aprobado'] ?? 0) === 1 && $c['valor_final'] !== null ? $c['valor_final'] : $c['valor_vicerrectoria'];
-                if ($v !== null && $v !== '') $suma = ($suma ?? 0) + (float)$v;
+                if ($v !== null && $v !== '') $vals[$t] = (float)$v;
+            }
+            $suma = null;
+            foreach ([1, 3] as $t) {
+                $v = Modulo144Model::combinarTrimestres($vals[$t] ?? null, $vals[$t + 1] ?? null, $item['tipo_medicion'] ?? '');
+                if ($v !== null) $suma = ($suma ?? 0) + $v;
             }
             if ($suma !== null) $metasConcertadas[(int)$facId] = $suma;
         }
-        $item = $this->model->getById('formulacion', $formulacionId) ?: [];
         $metaIndicador = trim((string)($item['anio_base_meta'] ?? '')) !== '' ? $item['anio_base_meta'] : ($item['meta_programada'] ?? '');
         echo json_encode(['success' => true, 'distribucion' => $distribucion, 'solo_facultades' => $facultadesPropias,
                           'concertadas' => (object)$metasConcertadas, 'meta_indicador' => $metaIndicador]);
@@ -1467,9 +1472,9 @@ class Modulo144Controller {
     // evidencias de una facultad → quien puede registrar el seguimiento de esa facultad.
     private function puedeEditarEvidencias(array $item, $facultadId, $semestre = 1, $trimestre = 0) {
         // Un trimestre bloqueado (Editar formulario → Campos) tampoco admite cambios en sus evidencias;
-        // las que son por semestre (facultades y concertación) se cierran con sus dos trimestres bloqueados
+        // las de facultad sin trimestre (seguimiento por facultades) se cierran con sus dos trimestres bloqueados
         $bl = $this->bloqueosSeguimiento($item);
-        $porTrimestre = (int)$facultadId === 0 && (int)$trimestre >= 1 && (int)$trimestre <= 4;
+        $porTrimestre = (int)$trimestre >= 1 && (int)$trimestre <= 4;
         if (!empty($bl[$porTrimestre ? 't' . (int)$trimestre : ((int)$semestre === 2 ? 'sem2' : 'sem1')])) return false;
         // Las evidencias de un trimestre aprobado (o en revisión, salvo para quien decide) tampoco se tocan
         if ((int)$facultadId === 0 && (int)$trimestre >= 1 && (int)$trimestre <= 4) {
@@ -1510,14 +1515,14 @@ class Modulo144Controller {
         return (int)$trimestre > 0 ? $ruta . '/trimestre-' . (int)$trimestre : $ruta;
     }
 
-    // Las evidencias del indicador (facultad 0) se piden por trimestre (1 a 4): el semestre sale de ahí (T1-T2 → 1, T3-T4 → 2)
-    private function trimestreEvidencias($origen, $facultadId) {
+    // Las evidencias del indicador y las de concertación se piden por trimestre (1 a 4): el semestre sale de ahí (T1-T2 → 1, T3-T4 → 2)
+    private function trimestreEvidencias($origen) {
         $t = (int)($origen['trimestre'] ?? 0);
-        return ((int)$facultadId === 0 && $t >= 1 && $t <= 4) ? $t : 0;
+        return ($t >= 1 && $t <= 4) ? $t : 0;
     }
 
     private function semestreEvidencias($origen) {
-        $t = $this->trimestreEvidencias($origen, (int)($origen['facultad_id'] ?? 0));
+        $t = $this->trimestreEvidencias($origen);
         if ($t > 0) return $t <= 2 ? 1 : 2;
         return (int)($origen['semestre'] ?? 1) === 2 ? 2 : 1;
     }
@@ -1548,7 +1553,7 @@ class Modulo144Controller {
         if (!$item) { echo json_encode(['success' => false, 'message' => 'Indicador no válido']); return; }
         if (!$this->puedeVerEvidencias($item, $fac)) { echo json_encode(['success' => false, 'message' => 'No tienes acceso a estas evidencias']); return; }
         $sem = $this->semestreEvidencias($_GET);
-        $tri = $this->trimestreEvidencias($_GET, $fac);
+        $tri = $this->trimestreEvidencias($_GET);
         $archivos = array_map(function ($e) {
             return ['id' => (int)$e['id'], 'nombre' => $e['nombre_original'], 'tamano' => (int)$e['tamano'], 'fecha' => $e['fecha_creacion']];
         }, $this->model->getEvidencias($fid, $fac, $sem, $tri));
@@ -1570,7 +1575,7 @@ class Modulo144Controller {
         $item = $this->cargarItemEvidencias($fid, $fac, $_POST);
         if (!$item) { echo json_encode(['success' => false, 'message' => 'Indicador no válido']); return; }
         $sem = $this->semestreEvidencias($_POST);
-        $tri = $this->trimestreEvidencias($_POST, $fac);
+        $tri = $this->trimestreEvidencias($_POST);
         // Las evidencias del indicador (facultad 0) son por trimestre: sin un trimestre válido no se sabría a cuál pertenecen
         if ((int)$fac === 0 && $tri < 1) { echo json_encode(['success' => false, 'message' => 'Indica el trimestre de la evidencia']); return; }
         if (!$this->puedeEditarEvidencias($item, $fac, $sem, $tri)) { echo json_encode(['success' => false, 'message' => 'No puedes cargar evidencias aquí (¿el trimestre está aprobado o el semestre bloqueado?)']); return; }
@@ -1650,14 +1655,14 @@ class Modulo144Controller {
         return $b;
     }
 
-    // Concertaciones sigue el cierre del semestre del Plan de acción (Editar formulario → Campos): con el semestre cerrado
+    // Concertaciones sigue el cierre del trimestre del Plan de acción (Editar formulario → Campos): con el trimestre cerrado
     // no se colocan valores ni descripciones, no se concierta, no se aprueba y no se retira una aprobación.
     // Responde el error y devuelve true si está cerrado.
-    private function concertacionCerrada($item, $sem) {
-        if (!$item || !in_array((int)$sem, [1, 2], true)) return false;
+    private function concertacionCerrada($item, $trim) {
+        if (!$item || !in_array((int)$trim, [1, 2, 3, 4], true)) return false;
         $bl = $this->bloqueosSeguimiento($item);
-        if (empty($bl['sem' . (int)$sem])) return false;
-        echo json_encode(['success' => false, 'cerrado' => true, 'message' => 'El semestre ' . (int)$sem . ' está cerrado en el Plan de acción: la concertación también está cerrada']);
+        if (empty($bl['t' . (int)$trim])) return false;
+        echo json_encode(['success' => false, 'cerrado' => true, 'message' => 'El trimestre ' . (int)$trim . ' está cerrado en el Plan de acción: la concertación también está cerrada']);
         return true;
     }
 
@@ -1683,10 +1688,10 @@ class Modulo144Controller {
         return round((float)$a * 100) === round((float)$b * 100);
     }
 
-    // La fila a concertar debe existir en la distribución del indicador y el semestre debe aplicar (S1 no aplica en "Límite").
+    // La fila a concertar debe existir en la distribución del indicador y el trimestre debe aplicar (T1 y T2 no aplican en "Límite").
     // Responde el error y devuelve false si no es válida.
-    private function filaConcertacionValida($item, $fac, $sem) {
-        if ($sem === 1 && ($item['tipo_medicion'] ?? '') === 'Límite') {
+    private function filaConcertacionValida($item, $fac, $trim) {
+        if ($trim <= 2 && ($item['tipo_medicion'] ?? '') === 'Límite') {
             echo json_encode(['success' => false, 'message' => 'En este indicador el semestre 1 no aplica']);
             return false;
         }
@@ -1697,9 +1702,20 @@ class Modulo144Controller {
         return false;
     }
 
-    // Semestres con valores reportados que todavía no están concertados (aprobados): bloquean el envío a la vicerrectoría.
-    // Devuelve la lista de textos "S1 · Facultad X", vacía si todo lo reportado está concertado.
-    private function semestresSinConcertar($id, array $item, array $semestres = [1, 2]) {
+    // Lo que la facultad ya tenía reportado en el semestre vale como su valor del primer trimestre (T1 o T3) mientras
+    // ninguno de los dos trimestres esté aprobado (después, ese dato ya es el calculado con la concertación)
+    private function reportadoFacultad(array $d, $trim, array $conc) {
+        if ($trim % 2 === 0) return null;
+        foreach ([$trim, $trim + 1] as $t) {
+            if ((int)($conc[$t]['aprobado'] ?? 0) === 1) return null;
+        }
+        $v = $d['seguimiento_sem' . (($trim + 1) / 2)] ?? null;
+        return ($v === null || $v === '') ? null : (float)$v;
+    }
+
+    // Trimestres con valores reportados que todavía no están concertados (aprobados): bloquean el envío a la vicerrectoría.
+    // Devuelve la lista de textos "T1 · Facultad X", vacía si todo lo reportado está concertado.
+    private function trimestresSinConcertar($id, array $item, array $trimestres = [1, 2, 3, 4]) {
         $esLimite = ($item['tipo_medicion'] ?? '') === 'Límite';
         $conc = $this->model->getConcertaciones($id);
         $nombres = [];
@@ -1707,38 +1723,37 @@ class Modulo144Controller {
         $faltan = [];
         foreach ($this->model->getDistribucionFacultades($id) as $d) {
             $fid = (int)$d['facultad_id'];
-            foreach ($semestres as $s) {
-                if ($s === 1 && $esLimite) continue;
-                $c = $conc[$fid][$s] ?? null;
-                $hecha = $d['seguimiento_sem' . $s] ?? null;
-                $reportado = ($hecha !== null && $hecha !== '') || ($c && ($c['valor_facultad'] !== null || $c['valor_vicerrectoria'] !== null));
-                if ($reportado && !($c && (int)$c['aprobado'] === 1)) $faltan[] = 'S' . $s . ' · ' . ($nombres[$fid] ?? ('Facultad ' . $fid));
+            foreach ($trimestres as $t) {
+                if ($t <= 2 && $esLimite) continue;
+                $c = $conc[$fid][$t] ?? null;
+                $reportado = $this->reportadoFacultad($d, $t, $conc[$fid] ?? []) !== null
+                    || ($c && ($c['valor_facultad'] !== null || $c['valor_vicerrectoria'] !== null));
+                if ($reportado && !($c && (int)$c['aprobado'] === 1)) $faltan[] = 'T' . $t . ' · ' . ($nombres[$fid] ?? ('Facultad ' . $fid));
             }
         }
         return $faltan;
     }
 
-    // Un seguimiento no se envía a la vicerrectoría mientras sus semestres reportados no estén concertados.
+    // Un seguimiento no se envía a la vicerrectoría mientras sus trimestres reportados no estén concertados.
     // Responde el error y devuelve true si debe bloquearse.
-    // $trim (1 a 4): el seguimiento se aprueba por trimestre, así que solo cuenta el semestre de ese trimestre, y únicamente cuando es el que
-    // lo cierra (T2 y T4): T1 y T3 son parciales y el semestre aún no se concerta.
+    // $trim (1 a 4): el seguimiento se aprueba por trimestre, así que solo cuenta ese trimestre; T2 y T4 cierran el semestre
+    // y exigen además el anterior.
     private function bloquearSinConcertar($modulo, $id, $trim = 0) {
         if ($modulo !== 'seguimiento') return false;
         $item = $this->model->getById('seguimiento', $id);
         if (!$item) return false;
         if ($trim) {
-            if ($trim % 2 === 1) return false;
-            $faltan = $this->semestresSinConcertar($id, $item, [(int)($trim / 2)]);
+            $faltan = $this->trimestresSinConcertar($id, $item, $trim % 2 ? [(int)$trim] : [$trim - 1, (int)$trim]);
         } else {
-            $faltan = $this->semestresSinConcertar($id, $item);
+            $faltan = $this->trimestresSinConcertar($id, $item);
         }
         if (!$faltan) return false;
         $lista = implode('; ', array_slice($faltan, 0, 4)) . (count($faltan) > 4 ? '…' : '');
-        echo json_encode(['success' => false, 'message' => 'No se puede enviar a la vicerrectoría: faltan concertar los semestres reportados (' . $lista . ')']);
+        echo json_encode(['success' => false, 'message' => 'No se puede enviar a la vicerrectoría: faltan concertar los trimestres reportados (' . $lista . ')']);
         return true;
     }
 
-    // Debate de la meta real: por cada semestre, la facultad y la vicerrectoría (dependencia responsable) colocan su valor.
+    // Debate de la meta real: por cada trimestre, la facultad y la vicerrectoría (dependencia responsable) colocan su valor.
     // Todos ven todos los valores; solo el superadministrador aprueba el valor final.
     public function getConcertacion() {
         header('Content-Type: application/json');
@@ -1755,25 +1770,26 @@ class Modulo144Controller {
         // Solo un administrador y la dependencia responsable ven todas las facultades; las demás, únicamente la suya
         $verTodas = $this->esSuperadminConcertacion() || $this->esResponsableDelItem($item);
 
-        $evid = $this->model->getResumenEvidencias($id)['facultades'];
-        $blq = $this->bloqueosSeguimiento($item); // semestres cerrados en el Plan de acción
+        $evid = $this->model->getResumenEvidencias($id)['facultades_tri'];
+        $blq = $this->bloqueosSeguimiento($item); // trimestres cerrados en el Plan de acción
         $propiasUsuario = $this->esSuperadminConcertacion() ? [] : $this->model->getFacultadesDelUsuario($_SESSION['usuario_id'] ?? 0, $_SESSION['usuario_cargo_id'] ?? 0);
 
         $filas = [];
         foreach ($this->model->getDistribucionFacultades($id) as $d) {
             $fid = (int)$d['facultad_id'];
             if (!$verTodas && !$this->puedeConcertarFacultad($fid, $propiasUsuario)) continue;
-            $sem = [];
+            $tri = [];
             $hay = (float)$d['distribucion'] > 0;
-            foreach ([1, 2] as $s) {
-                $hecha = ($s === 1 && $esLimite) ? null : $num($d['seguimiento_sem' . $s] ?? null);
-                $c = $conc[$fid][$s] ?? null;
+            foreach ([1, 2, 3, 4] as $t) {
+                $s = $t <= 2 ? 1 : 2;
+                $hecha = ($s === 1 && $esLimite) ? null : $this->reportadoFacultad($d, $t, $conc[$fid] ?? []);
+                $c = $conc[$fid][$t] ?? null;
                 $vf = $c && $c['valor_facultad'] !== null ? (float)$c['valor_facultad'] : null;
                 $vv = $c && $c['valor_vicerrectoria'] !== null ? (float)$c['valor_vicerrectoria'] : null;
                 if ($hecha !== null || $vf !== null || $vv !== null) $hay = true;
-                $sem[$s] = [
+                $tri[$t] = [
                     'aplica' => !($s === 1 && $esLimite),
-                    'cerrado' => !empty($blq['sem' . $s]),
+                    'cerrado' => !empty($blq['t' . $t]),
                     'hecha' => $hecha,
                     'vf' => $vf !== null ? $vf : $hecha,   // mientras la facultad no cambie su valor, vale lo que reportó
                     'vf_propio' => $vf !== null,
@@ -1784,7 +1800,7 @@ class Modulo144Controller {
                     'uf' => $c['usuario_facultad'] ?? '', 'ff' => $c['fecha_facultad'] ?? '',
                     'uv' => $c['usuario_vice'] ?? '', 'fv' => $c['fecha_vice'] ?? '',
                     // Descripción de cada declarante; la de la facultad parte de la que escribió en su seguimiento
-                    'df' => ($c && $c['descripcion_facultad'] !== null) ? $c['descripcion_facultad'] : ($s === 1 ? ($d['seguimiento_descripcion'] ?? '') : ($d['seguimiento_descripcion2'] ?? '')),
+                    'df' => ($c && $c['descripcion_facultad'] !== null) ? $c['descripcion_facultad'] : ($hecha === null ? '' : ($s === 1 ? ($d['seguimiento_descripcion'] ?? '') : ($d['seguimiento_descripcion2'] ?? ''))),
                     'df_propia' => $c && $c['descripcion_facultad'] !== null,
                     'dv' => $c['descripcion_vicerrectoria'] ?? '',
                     'dc' => $c['descripcion_concertada'] ?? '',
@@ -1801,9 +1817,9 @@ class Modulo144Controller {
                 'puede_f' => $this->puedeConcertarFacultad($fid, $propiasUsuario),
                 'puede_v' => $puedeV,
                 'puede_enviar' => $puedeV || $this->puedeConcertarFacultad($fid, $propiasUsuario), // cualquiera de los dos declarantes envía lo concertado
-                'ev_f' => [1 => (int)($evid[$fid][1] ?? 0), 2 => (int)($evid[$fid][2] ?? 0)],
-                'ev_v' => [1 => (int)($evid[-$fid][1] ?? 0), 2 => (int)($evid[-$fid][2] ?? 0)],
-                'sem' => $sem,
+                'ev_f' => [1 => (int)($evid[$fid][1] ?? 0), 2 => (int)($evid[$fid][2] ?? 0), 3 => (int)($evid[$fid][3] ?? 0), 4 => (int)($evid[$fid][4] ?? 0)],
+                'ev_v' => [1 => (int)($evid[-$fid][1] ?? 0), 2 => (int)($evid[-$fid][2] ?? 0), 3 => (int)($evid[-$fid][3] ?? 0), 4 => (int)($evid[-$fid][4] ?? 0)],
+                'tri' => $tri,
             ];
         }
         echo json_encode([
@@ -1820,7 +1836,8 @@ class Modulo144Controller {
             'puede_concertar' => $puedeV || count(array_filter($filas, function ($f) { return $f['puede_f']; })) > 0,
             'dependencia' => [
                 'nombre' => (string)($item['responsable_formulacion'] ?? ''),
-                's1' => $esLimite ? null : $num($item['semestre1_seguimiento'] ?? null), 's2' => $num($item['semestre2_seguimiento'] ?? null),
+                't' => [1 => $esLimite ? null : $num($item['trimestre1_seguimiento'] ?? null), 2 => $esLimite ? null : $num($item['trimestre2_seguimiento'] ?? null),
+                        3 => $num($item['trimestre3_seguimiento'] ?? null), 4 => $num($item['trimestre4_seguimiento'] ?? null)],
             ],
             'facultades' => $filas,
         ]);
@@ -1832,34 +1849,34 @@ class Modulo144Controller {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') { echo json_encode(['success' => false, 'message' => 'Método no permitido']); return; }
         $id = intval($_POST['formulacion_id'] ?? 0);
         $fac = intval($_POST['facultad_id'] ?? 0);
-        $sem = intval($_POST['semestre'] ?? 0);
+        $trim = intval($_POST['trimestre'] ?? 0);
         $esConcertado = ($_POST['lado'] ?? '') === 'concertado';
         $lado = ($_POST['lado'] ?? '') === 'vicerrectoria' ? 'vicerrectoria' : (($_POST['lado'] ?? '') === 'facultad' ? 'facultad' : '');
         $item = $id > 0 ? $this->model->getById('seguimiento', $id) : null;
-        if ($this->concertacionCerrada($item, $sem)) return;
+        if ($this->concertacionCerrada($item, $trim)) return;
         // Descripción del valor concertado: la escribe quien concierta (facultad o vicerrectoría) una vez aprobado el valor
-        if ($esConcertado && $item && $fac > 0 && in_array($sem, [1, 2], true)) {
+        if ($esConcertado && $item && $fac > 0 && in_array($trim, [1, 2, 3, 4], true)) {
             if (!($this->puedeConcertarFacultad($fac) || $this->puedeConcertarDependencia($item))) { echo json_encode(['success' => false, 'message' => 'Solo la facultad o la vicerrectoría pueden describir el valor concertado']); return; }
             $texto = mb_substr(trim((string)($_POST['descripcion'] ?? '')), 0, 2000, 'UTF-8');
-            $ok = $this->model->guardarDescripcionConcertada($id, $fac, $sem, $texto);
+            $ok = $this->model->guardarDescripcionConcertada($id, $fac, $trim, $texto);
             echo json_encode(['success' => $ok, 'message' => $ok ? 'Guardado en el seguimiento por facultades' : 'Primero debe concertarse el valor']);
             return;
         }
-        if (!$item || $fac <= 0 || $lado === '' || !in_array($sem, [1, 2], true)) { echo json_encode(['success' => false, 'message' => 'Datos no válidos']); return; }
-        if (!$this->filaConcertacionValida($item, $fac, $sem)) return;
+        if (!$item || $fac <= 0 || $lado === '' || !in_array($trim, [1, 2, 3, 4], true)) { echo json_encode(['success' => false, 'message' => 'Datos no válidos']); return; }
+        if (!$this->filaConcertacionValida($item, $fac, $trim)) return;
 
         if ($lado === 'facultad' && !$this->puedeConcertarFacultad($fac)) { echo json_encode(['success' => false, 'message' => 'Solo la propia facultad coloca el valor de la facultad']); return; }
         if ($lado === 'vicerrectoria' && !$this->puedeConcertarDependencia($item)) { echo json_encode(['success' => false, 'message' => 'Solo la dependencia responsable coloca el valor de la vicerrectoría']); return; }
 
         $conc = $this->model->getConcertaciones($id);
-        if (!empty($conc[$fac][$sem]) && (int)$conc[$fac][$sem]['aprobado'] === 1) {
+        if (!empty($conc[$fac][$trim]) && (int)$conc[$fac][$trim]['aprobado'] === 1) {
             echo json_encode(['success' => false, 'message' => 'Este valor ya fue aprobado por el superadministrador. Debe quitar la aprobación para cambiarlo']);
             return;
         }
         // Descripción del declarante (no cambia el valor)
         if (array_key_exists('descripcion', $_POST)) {
             $texto = mb_substr(trim((string)$_POST['descripcion']), 0, 2000, 'UTF-8');
-            $ok = $this->model->guardarDescripcion($id, $fac, $sem, $lado, $texto, $_SESSION['usuario_id'] ?? 0);
+            $ok = $this->model->guardarDescripcion($id, $fac, $trim, $lado, $texto, $_SESSION['usuario_id'] ?? 0);
             echo json_encode(['success' => $ok, 'message' => $ok ? 'Guardado' : 'No se pudo guardar']);
             return;
         }
@@ -1867,7 +1884,7 @@ class Modulo144Controller {
         $valor = $v === '' ? null : (float)str_replace(',', '.', $v);
         if ($valor !== null && !is_finite($valor)) { echo json_encode(['success' => false, 'message' => 'Valor no válido']); return; }
         if ($valor !== null) $valor = round($valor, 2);
-        $ok = $this->model->guardarPropuesta($id, $fac, $sem, $lado, $valor, $_SESSION['usuario_id'] ?? 0);
+        $ok = $this->model->guardarPropuesta($id, $fac, $trim, $lado, $valor, $_SESSION['usuario_id'] ?? 0);
         echo json_encode(['success' => $ok, 'message' => $ok ? 'Guardado' : 'No se pudo guardar']);
     }
 
@@ -1877,36 +1894,36 @@ class Modulo144Controller {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') { echo json_encode(['success' => false, 'message' => 'Método no permitido']); return; }
         $id = intval($_POST['formulacion_id'] ?? 0);
         $fac = intval($_POST['facultad_id'] ?? 0);
-        $sem = intval($_POST['semestre'] ?? 0);
+        $trim = intval($_POST['trimestre'] ?? 0);
         $item = $id > 0 ? $this->model->getById('seguimiento', $id) : null;
-        if (!$item || $fac <= 0 || !in_array($sem, [1, 2], true)) { echo json_encode(['success' => false, 'message' => 'Datos no válidos']); return; }
-        if ($this->concertacionCerrada($item, $sem)) return;
-        if (!$this->filaConcertacionValida($item, $fac, $sem)) return;
+        if (!$item || $fac <= 0 || !in_array($trim, [1, 2, 3, 4], true)) { echo json_encode(['success' => false, 'message' => 'Datos no válidos']); return; }
+        if ($this->concertacionCerrada($item, $trim)) return;
+        if (!$this->filaConcertacionValida($item, $fac, $trim)) return;
         if (!($this->puedeConcertarFacultad($fac) || $this->puedeConcertarDependencia($item))) {
             echo json_encode(['success' => false, 'message' => 'Solo la facultad o la vicerrectoría pueden concertar']); return;
         }
         $conc = $this->model->getConcertaciones($id);
-        $c = $conc[$fac][$sem] ?? null;
+        $c = $conc[$fac][$trim] ?? null;
         if ($c && (int)$c['aprobado'] === 1) { echo json_encode(['success' => false, 'message' => 'Este valor ya fue aprobado']); return; }
         $vf = $c && $c['valor_facultad'] !== null ? round((float)$c['valor_facultad'], 2) : null;
         if ($vf === null) {
             foreach ($this->model->getDistribucionFacultades($id) as $d) {
-                if ((int)$d['facultad_id'] === $fac) { $h = $d['seguimiento_sem' . $sem] ?? null; $vf = ($h === null || $h === '') ? null : round((float)$h, 2); break; }
+                if ((int)$d['facultad_id'] === $fac) { $h = $this->reportadoFacultad($d, $trim, $conc[$fac] ?? []); $vf = $h === null ? null : round($h, 2); break; }
             }
         }
         $vv = $c && $c['valor_vicerrectoria'] !== null ? round((float)$c['valor_vicerrectoria'], 2) : null;
         if ($vf === null || $vv === null) { echo json_encode(['success' => false, 'message' => 'Faltan valores: la facultad y la vicerrectoría deben colocar el suyo']); return; }
         // Si el valor de la facultad viene del seguimiento y nunca se guardó, se fija ahora para que lo enviado no cambie
-        if ($c === null || $c['valor_facultad'] === null) $this->model->guardarPropuesta($id, $fac, $sem, 'facultad', $vf, $_SESSION['usuario_id'] ?? 0);
+        if ($c === null || $c['valor_facultad'] === null) $this->model->guardarPropuesta($id, $fac, $trim, 'facultad', $vf, $_SESSION['usuario_id'] ?? 0);
         // Valores iguales: queda concertado y pasa directo al seguimiento por facultades; distintos: decide el superadministrador
         // Si una sola persona puso los dos lados no hay verdadera concertación: no se auto-aprueba (salvo el superadministrador)
         $mismaPersona = $c && !empty($c['uf_id']) && !empty($c['uv_id']) && (int)$c['uf_id'] === (int)$c['uv_id'];
         if ($this->valoresIguales($vf, $vv) && (!$mismaPersona || $this->esSuperadminConcertacion())) {
-            $ok = $this->model->guardarAprobacion($id, $fac, $sem, true, $vf, $_SESSION['usuario_id'] ?? 0);
+            $ok = $this->model->guardarAprobacion($id, $fac, $trim, true, $vf, $_SESSION['usuario_id'] ?? 0);
             echo json_encode(['success' => $ok, 'auto' => true, 'message' => $ok ? 'Concertado: el valor pasó al seguimiento por facultades' : 'No se pudo concertar']);
             return;
         }
-        $ok = $this->model->enviarConcertacion($id, $fac, $sem, $_SESSION['usuario_id'] ?? 0);
+        $ok = $this->model->enviarConcertacion($id, $fac, $trim, $_SESSION['usuario_id'] ?? 0);
         echo json_encode(['success' => $ok, 'message' => $ok
             ? ($this->valoresIguales($vf, $vv) ? 'Los dos valores los puso la misma persona: enviado al superadministrador para que lo apruebe' : 'Los valores difieren: enviado al superadministrador para que decida')
             : 'No se pudo enviar']);
@@ -1920,16 +1937,16 @@ class Modulo144Controller {
         if (!$this->esSuperadminConcertacion()) { echo json_encode(['success' => false, 'message' => 'Solo un administrador puede aprobar o rechazar']); return; }
         $id = intval($_POST['formulacion_id'] ?? 0);
         $fac = intval($_POST['facultad_id'] ?? 0);
-        $sem = intval($_POST['semestre'] ?? 0);
+        $trim = intval($_POST['trimestre'] ?? 0);
         $aprobar = !empty($_POST['aprobado']) && $_POST['aprobado'] !== '0';
         $rechazar = !empty($_POST['rechazar']) && $_POST['rechazar'] !== '0';
         $item = $id > 0 ? $this->model->getById('seguimiento', $id) : null;
-        if (!$item || $fac <= 0 || !in_array($sem, [1, 2], true)) { echo json_encode(['success' => false, 'message' => 'Datos no válidos']); return; }
-        if ($this->concertacionCerrada($item, $sem)) return;
-        if (!$this->filaConcertacionValida($item, $fac, $sem)) return;
+        if (!$item || $fac <= 0 || !in_array($trim, [1, 2, 3, 4], true)) { echo json_encode(['success' => false, 'message' => 'Datos no válidos']); return; }
+        if ($this->concertacionCerrada($item, $trim)) return;
+        if (!$this->filaConcertacionValida($item, $fac, $trim)) return;
 
         if ($rechazar) {
-            $ok = $this->model->rechazarConcertacion($id, $fac, $sem);
+            $ok = $this->model->rechazarConcertacion($id, $fac, $trim);
             echo json_encode(['success' => $ok, 'message' => $ok ? 'Rechazado: se debe seguir concertando' : 'No hay nada enviado para rechazar']);
             return;
         }
@@ -1937,7 +1954,7 @@ class Modulo144Controller {
         $final = null;
         if ($aprobar) {
             $conc = $this->model->getConcertaciones($id);
-            $c = $conc[$fac][$sem] ?? null;
+            $c = $conc[$fac][$trim] ?? null;
             if (!$c || (int)$c['enviado'] !== 1) { echo json_encode(['success' => false, 'message' => 'Primero la facultad o la vicerrectoría deben concertar y enviarlo']); return; }
             $vf = $c['valor_facultad'] !== null ? round((float)$c['valor_facultad'], 2) : null;
             $vv = $c['valor_vicerrectoria'] !== null ? round((float)$c['valor_vicerrectoria'], 2) : null;
@@ -1956,7 +1973,7 @@ class Modulo144Controller {
                 return;
             }
         }
-        $ok = $this->model->guardarAprobacion($id, $fac, $sem, $aprobar, $final, $_SESSION['usuario_id'] ?? 0);
+        $ok = $this->model->guardarAprobacion($id, $fac, $trim, $aprobar, $final, $_SESSION['usuario_id'] ?? 0);
         echo json_encode(['success' => $ok, 'message' => $ok
             ? ($aprobar ? 'Aprobado: el valor pasó al seguimiento por facultades' : 'Desconcertado: se debe concertar de nuevo')
             : ($aprobar ? 'No se pudo aprobar (¿ya estaba aprobado?)' : 'Solo se puede desconcertar un valor que esté aprobado')]);

@@ -2079,13 +2079,13 @@ class Modulo144Model {
         $listo = true;
     }
 
-    // $trimestre > 0 (evidencias del indicador): solo ese trimestre; 0: las del semestre completo
+    // $trimestre > 0: solo ese trimestre (las de facultad sin trimestre cuentan en el primero de su semestre); 0: el semestre completo
     public function getEvidencias($formulacionId, $facultadId = 0, $semestre = 1, $trimestre = 0) {
         try {
             $this->asegurarTablaEvidencias();
             $stmt = $this->db->prepare("SELECT id, nombre_original, ruta, tamano, fecha_creacion, semestre, trimestre
                                         FROM evidencias_144 WHERE formulacion_id = :f AND facultad_id = :fac AND semestre = :sem"
-                                        . ((int)$trimestre > 0 ? " AND trimestre = :tri" : "") . " ORDER BY id");
+                                        . ((int)$trimestre > 0 ? ((int)$facultadId !== 0 && (int)$trimestre % 2 === 1 ? " AND trimestre IN (:tri, 0)" : " AND trimestre = :tri") : "") . " ORDER BY id");
             $params = [':f' => (int)$formulacionId, ':fac' => (int)$facultadId, ':sem' => (int)$semestre];
             if ((int)$trimestre > 0) $params[':tri'] = (int)$trimestre;
             $stmt->execute($params);
@@ -2098,7 +2098,7 @@ class Modulo144Model {
 
     // ['general' => [semestre => n], 'trimestres' => [trimestre => n], 'facultades' => [facultad_id => [semestre => n]]]
     public function getResumenEvidencias($formulacionId) {
-        $res = ['general' => [1 => 0, 2 => 0], 'trimestres' => [1 => 0, 2 => 0, 3 => 0, 4 => 0], 'facultades' => []];
+        $res = ['general' => [1 => 0, 2 => 0], 'trimestres' => [1 => 0, 2 => 0, 3 => 0, 4 => 0], 'facultades' => [], 'facultades_tri' => []];
         try {
             $this->asegurarTablaEvidencias();
             $stmt = $this->db->prepare("SELECT facultad_id, semestre, trimestre, COUNT(*) AS n FROM evidencias_144 WHERE formulacion_id = :f GROUP BY facultad_id, semestre, trimestre");
@@ -2110,7 +2110,10 @@ class Modulo144Model {
                     $tri = (int)$r['trimestre'] >= 1 && (int)$r['trimestre'] <= 4 ? (int)$r['trimestre'] : ($sem === 2 ? 3 : 1);
                     $res['trimestres'][$tri] += (int)$r['n'];
                 } else {
-                    $res['facultades'][(int)$r['facultad_id']][$sem] = (int)$r['n'];
+                    $fid = (int)$r['facultad_id'];
+                    $tri = (int)$r['trimestre'] >= 1 && (int)$r['trimestre'] <= 4 ? (int)$r['trimestre'] : ($sem === 2 ? 3 : 1);
+                    $res['facultades'][$fid][$sem] = ($res['facultades'][$fid][$sem] ?? 0) + (int)$r['n'];
+                    $res['facultades_tri'][$fid][$tri] = ($res['facultades_tri'][$fid][$tri] ?? 0) + (int)$r['n'];
                 }
             }
         } catch (PDOException $e) {
@@ -2251,8 +2254,8 @@ class Modulo144Model {
     }
 
     // ───────── Concertaciones: lo que reporta cada facultad se concierta contra su meta propuesta ─────────
-    // Una fila por indicador, facultad y semestre. concertado = 1 cuando la meta hecha quedó concertada.
-    private function asegurarTablaConcertaciones() {
+    // Una fila por indicador, facultad y trimestre (semestre = el del trimestre). concertado = 1 cuando la meta hecha quedó concertada.
+    public function asegurarTablaConcertaciones() {
         static $listo = false;
         if ($listo) return;
         $this->db->exec("CREATE TABLE IF NOT EXISTS concertaciones_144 (
@@ -2284,6 +2287,14 @@ class Modulo144Model {
             if ($this->db->query("SHOW COLUMNS FROM concertaciones_144 LIKE '{$col}'")->rowCount() === 0) {
                 $this->db->exec("ALTER TABLE concertaciones_144 ADD COLUMN {$col} {$def}");
             }
+        }
+        // Concertación por trimestre (como el seguimiento): lo que ya había por semestre queda en su primer trimestre (T1 y T3)
+        if ($this->db->query("SHOW COLUMNS FROM concertaciones_144 LIKE 'trimestre'")->rowCount() === 0) {
+            $this->db->exec("ALTER TABLE concertaciones_144 ADD COLUMN trimestre TINYINT NOT NULL DEFAULT 0 AFTER semestre");
+        }
+        if ($this->db->query("SHOW INDEX FROM concertaciones_144 WHERE Key_name = 'uq_concertacion'")->rowCount() > 0) {
+            $this->db->exec("UPDATE concertaciones_144 SET trimestre = semestre * 2 - 1 WHERE trimestre = 0");
+            $this->db->exec("ALTER TABLE concertaciones_144 DROP INDEX uq_concertacion, ADD UNIQUE KEY uq_concertacion_tri (formulacion_id, facultad_id, trimestre)");
         }
         $listo = true;
     }
@@ -2329,13 +2340,13 @@ class Modulo144Model {
         return $res;
     }
 
-    // [facultad_id => [semestre => fila]] con las propuestas de cada lado, quién las puso y la aprobación
+    // [facultad_id => [trimestre => fila]] con las propuestas de cada lado, quién las puso y la aprobación
     public function getConcertaciones($formulacionId) {
         $res = [];
         try {
             $this->asegurarTablaConcertaciones();
             $stmt = $this->db->prepare(
-                "SELECT c.facultad_id, c.semestre, c.valor_facultad, c.valor_vicerrectoria, c.valor_final, c.aprobado, c.fecha_aprobado, c.fecha_facultad, c.fecha_vice,
+                "SELECT c.facultad_id, c.semestre, c.trimestre, c.valor_facultad, c.valor_vicerrectoria, c.valor_final, c.aprobado, c.fecha_aprobado, c.fecha_facultad, c.fecha_vice,
                         c.usuario_facultad AS uf_id, c.usuario_vice AS uv_id,
                         c.descripcion_facultad, c.descripcion_vicerrectoria, c.descripcion_concertada, c.enviado, c.rechazado, c.fecha_envio, ue.nombre AS usuario_envio_nombre,
                         uf.nombre AS usuario_facultad, uv.nombre AS usuario_vice, ua.nombre AS aprobador
@@ -2347,26 +2358,26 @@ class Modulo144Model {
                  WHERE c.formulacion_id = :f AND c.facultad_id > 0"
             );
             $stmt->execute([':f' => (int)$formulacionId]);
-            foreach ($stmt->fetchAll() as $r) $res[(int)$r['facultad_id']][(int)$r['semestre']] = $r;
+            foreach ($stmt->fetchAll() as $r) $res[(int)$r['facultad_id']][(int)$r['trimestre']] = $r;
         } catch (PDOException $e) {
             error_log('Error getConcertaciones: ' . $e->getMessage());
         }
         return $res;
     }
 
-    // Todas las propuestas del formulario: [formulacion_id => [facultad_id => [semestre => ['vf' =>, 'vv' =>, 'aprobado' =>]]]]
+    // Todas las propuestas del formulario: [formulacion_id => [facultad_id => [trimestre => ['vf' =>, 'vv' =>, 'aprobado' =>]]]]
     public function getTodasConcertaciones($formularioId) {
         $res = [];
         try {
             $this->asegurarTablaConcertaciones();
             $stmt = $this->db->prepare(
-                "SELECT c.formulacion_id, c.facultad_id, c.semestre, c.valor_facultad, c.valor_vicerrectoria, c.aprobado, c.enviado
+                "SELECT c.formulacion_id, c.facultad_id, c.trimestre, c.valor_facultad, c.valor_vicerrectoria, c.aprobado, c.enviado
                  FROM concertaciones_144 c JOIN formulacion_144 f ON f.id = c.formulacion_id
                  WHERE f.formulario_id = :fid AND c.facultad_id > 0"
             );
             $stmt->execute([':fid' => (int)$formularioId]);
             foreach ($stmt->fetchAll() as $r) {
-                $res[(int)$r['formulacion_id']][(int)$r['facultad_id']][(int)$r['semestre']] = [
+                $res[(int)$r['formulacion_id']][(int)$r['facultad_id']][(int)$r['trimestre']] = [
                     'vf' => $r['valor_facultad'] !== null ? (float)$r['valor_facultad'] : null,
                     'vv' => $r['valor_vicerrectoria'] !== null ? (float)$r['valor_vicerrectoria'] : null,
                     'aprobado' => (int)$r['aprobado'] === 1,
@@ -2379,8 +2390,10 @@ class Modulo144Model {
         return $res;
     }
 
-    // Propuesta de un lado ('facultad' o 'vicerrectoria') para un semestre de una facultad. $valor null = borrar la propuesta
-    public function guardarPropuesta($formulacionId, $facultadId, $semestre, $lado, $valor, $usuarioId) {
+    private static function semestreDe($trimestre) { return (int)$trimestre <= 2 ? 1 : 2; }
+
+    // Propuesta de un lado ('facultad' o 'vicerrectoria') para un trimestre de una facultad. $valor null = borrar la propuesta
+    public function guardarPropuesta($formulacionId, $facultadId, $trimestre, $lado, $valor, $usuarioId) {
         $col = $lado === 'facultad' ? 'valor_facultad' : 'valor_vicerrectoria';
         $ucol = $lado === 'facultad' ? 'usuario_facultad' : 'usuario_vice';
         $fcol = $lado === 'facultad' ? 'fecha_facultad' : 'fecha_vice';
@@ -2390,15 +2403,15 @@ class Modulo144Model {
             // Si el valor cambia, lo enviado deja de valer: hay que volver a concertar. Si es el mismo, no se toca el
             // estado (enviado/rechazado van antes de la columna del valor para comparar contra el valor anterior).
             $stmt = $this->db->prepare(
-                "INSERT INTO concertaciones_144 (formulacion_id, facultad_id, semestre, concertado, {$col}, {$ucol}, {$fcol}, enviado, rechazado)
-                 VALUES (:f, :fac, :s, 0, :v, :u, NOW(), 0, 0)
+                "INSERT INTO concertaciones_144 (formulacion_id, facultad_id, semestre, trimestre, concertado, {$col}, {$ucol}, {$fcol}, enviado, rechazado)
+                 VALUES (:f, :fac, :s, :t, 0, :v, :u, NOW(), 0, 0)
                  ON DUPLICATE KEY UPDATE enviado = IF(aprobado = 1 OR {$col} <=> VALUES({$col}), enviado, 0),
                                          rechazado = IF(aprobado = 1 OR {$col} <=> VALUES({$col}), rechazado, 0),
                                          {$ucol} = IF(aprobado = 1 OR {$col} <=> VALUES({$col}), {$ucol}, VALUES({$ucol})),
                                          {$fcol} = IF(aprobado = 1 OR {$col} <=> VALUES({$col}), {$fcol}, VALUES({$fcol})),
                                          {$col} = IF(aprobado = 1, {$col}, VALUES({$col}))"
             );
-            return $stmt->execute([':f' => (int)$formulacionId, ':fac' => (int)$facultadId, ':s' => (int)$semestre, ':v' => $valor, ':u' => $usuarioId ?: null]);
+            return $stmt->execute([':f' => (int)$formulacionId, ':fac' => (int)$facultadId, ':s' => self::semestreDe($trimestre), ':t' => (int)$trimestre, ':v' => $valor, ':u' => $usuarioId ?: null]);
         } catch (PDOException $e) {
             error_log('Error guardarPropuesta: ' . $e->getMessage());
             return false;
@@ -2406,18 +2419,18 @@ class Modulo144Model {
     }
 
     // Descripción con la que un lado explica su valor ($texto vacío = borrarla)
-    public function guardarDescripcion($formulacionId, $facultadId, $semestre, $lado, $texto, $usuarioId) {
+    public function guardarDescripcion($formulacionId, $facultadId, $trimestre, $lado, $texto, $usuarioId) {
         $col = $lado === 'facultad' ? 'descripcion_facultad' : 'descripcion_vicerrectoria';
         $ucol = $lado === 'facultad' ? 'usuario_facultad' : 'usuario_vice';
         $fcol = $lado === 'facultad' ? 'fecha_facultad' : 'fecha_vice';
         try {
             $this->asegurarTablaConcertaciones();
             $stmt = $this->db->prepare(
-                "INSERT INTO concertaciones_144 (formulacion_id, facultad_id, semestre, concertado, {$col}, {$ucol}, {$fcol})
-                 VALUES (:f, :fac, :s, 0, :t, :u, NOW())
+                "INSERT INTO concertaciones_144 (formulacion_id, facultad_id, semestre, trimestre, concertado, {$col}, {$ucol}, {$fcol})
+                 VALUES (:f, :fac, :s, :tri, 0, :t, :u, NOW())
                  ON DUPLICATE KEY UPDATE {$col} = VALUES({$col}), {$ucol} = VALUES({$ucol}), {$fcol} = VALUES({$fcol})"
             );
-            return $stmt->execute([':f' => (int)$formulacionId, ':fac' => (int)$facultadId, ':s' => (int)$semestre, ':t' => $texto === '' ? null : $texto, ':u' => $usuarioId ?: null]);
+            return $stmt->execute([':f' => (int)$formulacionId, ':fac' => (int)$facultadId, ':s' => self::semestreDe($trimestre), ':tri' => (int)$trimestre, ':t' => $texto === '' ? null : $texto, ':u' => $usuarioId ?: null]);
         } catch (PDOException $e) {
             error_log('Error guardarDescripcion: ' . $e->getMessage());
             return false;
@@ -2455,16 +2468,19 @@ class Modulo144Model {
     }
 
     // Descripción del valor concertado: solo existe tras concertar y es la que queda en el seguimiento por facultades
-    public function guardarDescripcionConcertada($formulacionId, $facultadId, $semestre, $texto) {
+    public function guardarDescripcionConcertada($formulacionId, $facultadId, $trimestre, $texto) {
         try {
             $this->asegurarTablaConcertaciones();
+            $this->asegurarColumnasDescripcionSemestres();
             $this->db->beginTransaction();
-            $q = $this->db->prepare("SELECT aprobado FROM concertaciones_144 WHERE formulacion_id = :f AND facultad_id = :fac AND semestre = :s");
-            $q->execute([':f' => (int)$formulacionId, ':fac' => (int)$facultadId, ':s' => (int)$semestre]);
+            $clave = [':f' => (int)$formulacionId, ':fac' => (int)$facultadId, ':t' => (int)$trimestre];
+            $q = $this->db->prepare("SELECT aprobado FROM concertaciones_144 WHERE formulacion_id = :f AND facultad_id = :fac AND trimestre = :t");
+            $q->execute($clave);
             if ((int)$q->fetchColumn() !== 1) { $this->db->rollBack(); return false; }
-            $u = $this->db->prepare("UPDATE concertaciones_144 SET descripcion_concertada = :t WHERE formulacion_id = :f AND facultad_id = :fac AND semestre = :s");
-            $u->execute([':t' => $texto === '' ? null : $texto, ':f' => (int)$formulacionId, ':fac' => (int)$facultadId, ':s' => (int)$semestre]);
-            $this->escribirDescripcionFacultad($formulacionId, $facultadId, $semestre, $texto === '' ? null : $texto);
+            $u = $this->db->prepare("UPDATE concertaciones_144 SET descripcion_concertada = :d WHERE formulacion_id = :f AND facultad_id = :fac AND trimestre = :t");
+            $u->execute($clave + [':d' => $texto === '' ? null : $texto]);
+            $sem = self::semestreDe($trimestre);
+            $this->escribirDescripcionFacultad($formulacionId, $facultadId, $sem, $this->descripcionAprobada($this->leerAprobadosSemestre($formulacionId, $facultadId, $sem)));
             $this->db->commit();
             return true;
         } catch (PDOException $e) {
@@ -2472,6 +2488,39 @@ class Modulo144Model {
             error_log('Error guardarDescripcionConcertada: ' . $e->getMessage());
             return false;
         }
+    }
+
+    // [trimestre => fila] de los trimestres ya aprobados de un semestre
+    private function leerAprobadosSemestre($formulacionId, $facultadId, $semestre) {
+        $stmt = $this->db->prepare("SELECT trimestre, valor_final, descripcion_concertada FROM concertaciones_144
+                                    WHERE formulacion_id = :f AND facultad_id = :fac AND semestre = :s AND aprobado = 1 ORDER BY trimestre");
+        $stmt->execute([':f' => (int)$formulacionId, ':fac' => (int)$facultadId, ':s' => (int)$semestre]);
+        $res = [];
+        foreach ($stmt->fetchAll() as $r) $res[(int)$r['trimestre']] = $r;
+        return $res;
+    }
+
+    // Descripción del semestre a partir de sus trimestres concertados (null si ninguno tiene)
+    private function descripcionAprobada(array $aprobados) {
+        $textos = [];
+        foreach ($aprobados as $t => $r) {
+            if (trim((string)$r['descripcion_concertada']) !== '') $textos[$t] = $r['descripcion_concertada'];
+        }
+        if (!$textos) return null;
+        if (count($textos) === 1) return reset($textos);
+        $lineas = [];
+        foreach ($textos as $t => $texto) $lineas[] = 'T' . $t . ': ' . $texto;
+        return implode("\n", $lineas);
+    }
+
+    // Valor del semestre a partir de sus trimestres concertados, con la misma regla del seguimiento
+    private function valorSemestreAprobado($formulacionId, array $aprobados, $semestre) {
+        $stmt = $this->db->prepare("SELECT tipo_medicion FROM formulacion_144 WHERE id = :id");
+        $stmt->execute([':id' => (int)$formulacionId]);
+        $primero = (int)$semestre === 2 ? 3 : 1;
+        $v = self::combinarTrimestres(self::numero($aprobados[$primero]['valor_final'] ?? null),
+                                      self::numero($aprobados[$primero + 1]['valor_final'] ?? null), (string)$stmt->fetchColumn());
+        return $v === null ? null : round($v, 2);
     }
 
     private function escribirSeguimientoFacultad($formulacionId, $facultadId, $semestre, $valor) {
@@ -2483,45 +2532,66 @@ class Modulo144Model {
         $stmt->execute([':f' => (int)$formulacionId, ':fac' => (int)$facultadId, ':v' => $valor]);
     }
 
-    // Aprueba (o retira la aprobación de) la meta real de una facultad en un semestre. Solo superadministrador.
-    // Al aprobar, el valor final se escribe en el seguimiento por facultades; al retirarla, se restaura el que había.
-    public function guardarAprobacion($formulacionId, $facultadId, $semestre, $aprobado, $valorFinal, $usuarioId) {
+    // Aprueba (o retira la aprobación de) la meta real de una facultad en un trimestre. Solo superadministrador.
+    // Al aprobar, el semestre del seguimiento por facultades se calcula con sus trimestres aprobados; al retirar la última
+    // aprobación del semestre, se restaura lo que había (la copia «previa» se comparte entre los dos trimestres).
+    public function guardarAprobacion($formulacionId, $facultadId, $trimestre, $aprobado, $valorFinal, $usuarioId) {
         try {
             $this->asegurarTablaConcertaciones();
+            $this->asegurarColumnasDescripcionSemestres();
             $this->db->beginTransaction();
-            // Bloqueo de la fila: dos peticiones simultáneas no pueden aprobar (ni retirar) dos veces
-            $q = $this->db->prepare("SELECT aprobado, valor_previo, previo_existia, descripcion_previa FROM concertaciones_144
+            $sem = self::semestreDe($trimestre);
+            // Bloqueo de las filas del semestre: dos peticiones simultáneas no pueden aprobar (ni retirar) dos veces
+            $q = $this->db->prepare("SELECT trimestre, aprobado, valor_previo, previo_existia, descripcion_previa FROM concertaciones_144
                                      WHERE formulacion_id = :f AND facultad_id = :fac AND semestre = :s FOR UPDATE");
-            $q->execute([':f' => (int)$formulacionId, ':fac' => (int)$facultadId, ':s' => (int)$semestre]);
-            $r = $q->fetch();
+            $q->execute([':f' => (int)$formulacionId, ':fac' => (int)$facultadId, ':s' => $sem]);
+            $r = $otro = null;
+            foreach ($q->fetchAll() as $x) {
+                if ((int)$x['trimestre'] === (int)$trimestre) $r = $x;
+                elseif ((int)$x['aprobado'] === 1) $otro = $x;
+            }
             $yaAprobado = $r && (int)$r['aprobado'] === 1;
 
             if ($aprobado) {
                 if ($yaAprobado) { $this->db->rollBack(); return false; }
                 $valorFinal = round((float)$valorFinal, 2);
-                $previo = $this->leerSeguimientoFacultad($formulacionId, $facultadId, $semestre);
-                $descPrevia = $this->leerDescripcionFacultad($formulacionId, $facultadId, $semestre);
-                $this->escribirSeguimientoFacultad($formulacionId, $facultadId, $semestre, $valorFinal);
+                if ($otro) {
+                    $previo = (int)$otro['previo_existia'] === 1 ? $otro['valor_previo'] : null;
+                    $descPrevia = $otro['descripcion_previa'];
+                } else {
+                    $previo = $this->leerSeguimientoFacultad($formulacionId, $facultadId, $sem);
+                    $descPrevia = $this->leerDescripcionFacultad($formulacionId, $facultadId, $sem);
+                }
                 $stmt = $this->db->prepare(
-                    "INSERT INTO concertaciones_144 (formulacion_id, facultad_id, semestre, concertado, aprobado, valor_final, aprobado_por, fecha_aprobado, enviado, rechazado, valor_previo, previo_existia, descripcion_previa, descripcion_concertada)
-                     VALUES (:f, :fac, :s, 1, 1, :v, :u, NOW(), 0, 0, :pv, :pe, :dp, NULL)
+                    "INSERT INTO concertaciones_144 (formulacion_id, facultad_id, semestre, trimestre, concertado, aprobado, valor_final, aprobado_por, fecha_aprobado, enviado, rechazado, valor_previo, previo_existia, descripcion_previa, descripcion_concertada)
+                     VALUES (:f, :fac, :s, :t, 1, 1, :v, :u, NOW(), 0, 0, :pv, :pe, :dp, NULL)
                      ON DUPLICATE KEY UPDATE concertado = 1, aprobado = 1, valor_final = VALUES(valor_final), aprobado_por = VALUES(aprobado_por), fecha_aprobado = NOW(),
                                              enviado = 0, rechazado = 0, valor_previo = VALUES(valor_previo), previo_existia = VALUES(previo_existia),
                                              descripcion_previa = VALUES(descripcion_previa), descripcion_concertada = NULL"
                 );
-                $stmt->execute([':f' => (int)$formulacionId, ':fac' => (int)$facultadId, ':s' => (int)$semestre, ':v' => $valorFinal, ':u' => $usuarioId ?: null,
+                $stmt->execute([':f' => (int)$formulacionId, ':fac' => (int)$facultadId, ':s' => $sem, ':t' => (int)$trimestre, ':v' => $valorFinal, ':u' => $usuarioId ?: null,
                                 ':pv' => $previo, ':pe' => $previo === null ? 0 : 1, ':dp' => $descPrevia]);
+                $this->escribirSeguimientoFacultad($formulacionId, $facultadId, $sem,
+                    $this->valorSemestreAprobado($formulacionId, $this->leerAprobadosSemestre($formulacionId, $facultadId, $sem), $sem));
             } else {
                 // Desconcertar solo tiene sentido sobre un valor aprobado: si no, se dejaría el seguimiento de la facultad en blanco
                 if (!$yaAprobado) { $this->db->rollBack(); return false; }
-                $this->escribirDescripcionFacultad($formulacionId, $facultadId, $semestre, $r['descripcion_previa']);
-                $this->escribirSeguimientoFacultad($formulacionId, $facultadId, $semestre, ((int)$r['previo_existia'] === 1 && $r['valor_previo'] !== null) ? (float)$r['valor_previo'] : null);
                 $stmt = $this->db->prepare(
                     "UPDATE concertaciones_144 SET concertado = 0, aprobado = 0, valor_final = NULL, aprobado_por = NULL, fecha_aprobado = NULL, enviado = 0, valor_previo = NULL, previo_existia = 0,
                             descripcion_concertada = NULL, descripcion_previa = NULL
-                     WHERE formulacion_id = :f AND facultad_id = :fac AND semestre = :s"
+                     WHERE formulacion_id = :f AND facultad_id = :fac AND trimestre = :t"
                 );
-                $stmt->execute([':f' => (int)$formulacionId, ':fac' => (int)$facultadId, ':s' => (int)$semestre]);
+                $stmt->execute([':f' => (int)$formulacionId, ':fac' => (int)$facultadId, ':t' => (int)$trimestre]);
+                $quedan = $this->leerAprobadosSemestre($formulacionId, $facultadId, $sem);
+                if ($quedan) {
+                    $valor = $this->valorSemestreAprobado($formulacionId, $quedan, $sem);
+                    $desc = $this->descripcionAprobada($quedan) ?? $r['descripcion_previa'];
+                } else {
+                    $valor = ((int)$r['previo_existia'] === 1 && $r['valor_previo'] !== null) ? (float)$r['valor_previo'] : null;
+                    $desc = $r['descripcion_previa'];
+                }
+                $this->escribirDescripcionFacultad($formulacionId, $facultadId, $sem, $desc);
+                $this->escribirSeguimientoFacultad($formulacionId, $facultadId, $sem, $valor);
             }
             $this->db->commit();
             return true;
@@ -2533,14 +2603,14 @@ class Modulo144Model {
     }
 
     // Envía al superadministrador lo concertado entre la facultad y la vicerrectoría
-    public function enviarConcertacion($formulacionId, $facultadId, $semestre, $usuarioId) {
+    public function enviarConcertacion($formulacionId, $facultadId, $trimestre, $usuarioId) {
         try {
             $this->asegurarTablaConcertaciones();
             $stmt = $this->db->prepare(
                 "UPDATE concertaciones_144 SET enviado = 1, rechazado = 0, fecha_envio = NOW(), usuario_envio = :u
-                 WHERE formulacion_id = :f AND facultad_id = :fac AND semestre = :s AND aprobado = 0"
+                 WHERE formulacion_id = :f AND facultad_id = :fac AND trimestre = :t AND aprobado = 0"
             );
-            $stmt->execute([':f' => (int)$formulacionId, ':fac' => (int)$facultadId, ':s' => (int)$semestre, ':u' => $usuarioId ?: null]);
+            $stmt->execute([':f' => (int)$formulacionId, ':fac' => (int)$facultadId, ':t' => (int)$trimestre, ':u' => $usuarioId ?: null]);
             return $stmt->rowCount() > 0;
         } catch (PDOException $e) {
             error_log('Error enviarConcertacion: ' . $e->getMessage());
@@ -2549,13 +2619,13 @@ class Modulo144Model {
     }
 
     // El superadministrador rechaza: vuelve al debate y se debe seguir concertando
-    public function rechazarConcertacion($formulacionId, $facultadId, $semestre) {
+    public function rechazarConcertacion($formulacionId, $facultadId, $trimestre) {
         try {
             $this->asegurarTablaConcertaciones();
             $stmt = $this->db->prepare(
-                "UPDATE concertaciones_144 SET enviado = 0, rechazado = 1 WHERE formulacion_id = :f AND facultad_id = :fac AND semestre = :s AND aprobado = 0 AND enviado = 1"
+                "UPDATE concertaciones_144 SET enviado = 0, rechazado = 1 WHERE formulacion_id = :f AND facultad_id = :fac AND trimestre = :t AND aprobado = 0 AND enviado = 1"
             );
-            $stmt->execute([':f' => (int)$formulacionId, ':fac' => (int)$facultadId, ':s' => (int)$semestre]);
+            $stmt->execute([':f' => (int)$formulacionId, ':fac' => (int)$facultadId, ':t' => (int)$trimestre]);
             return $stmt->rowCount() > 0;
         } catch (PDOException $e) {
             error_log('Error rechazarConcertacion: ' . $e->getMessage());

@@ -54,7 +54,7 @@ foreach ($indicadores as $r) {
         'estado' => $estado, 'estadoTxt' => $estadoTxt, 'revisa' => $estado === 'revision' ? min(4, $etapa + 1) : 0,
         'unidad' => $r['unidad_medida'] ?? '',
     ];
-    // Por facultad: concertación con la vicerrectoría del semestre al que pertenece el trimestre elegido.
+    // Por facultad: concertación con la vicerrectoría del trimestre elegido.
     //  conc  = la vicerrectoría puso su valor y se dio clic en «Concertar»
     //  espera = la facultad puso un valor y todavía no se ha concertado
     //  nada  = la facultad no ha puesto ningún valor
@@ -62,7 +62,7 @@ foreach ($indicadores as $r) {
     if (!($esLimite && $semConc === 1)) { // en «Límite» el semestre 1 no se registra
         $pc = ($r['unidad_medida'] ?? '') === 'Porcentaje' ? '%' : '';
         foreach ($facultadesRep[(int)$r['id']] ?? [] as $fx) {
-            $c = $concertaciones[(int)$r['id']][(int)$fx['id']][$semConc] ?? null;
+            $c = $concertaciones[(int)$r['id']][(int)$fx['id']][$trimestre] ?? null;
             $vf = $c['vf'] ?? null; $vv = $c['vv'] ?? null;
             // Concertado: la vicerrectoría puso su valor y se dio clic en «Concertar» (queda enviada o aprobada)
             if ($c && ($c['aprobado'] || ($vv !== null && $c['enviado']))) $ec = 'conc';
@@ -327,9 +327,9 @@ tr.resalta td{background:var(--amber-soft)}
     <section class="box tp" id="tp-fac" hidden>
         <h2>Facultades</h2>
         <?php if (!$porFacultad): ?>
-        <p class="vacio">Ninguna facultad tiene metas en los indicadores de este semestre.</p>
+        <p class="vacio">Ninguna facultad tiene metas en los indicadores de este trimestre.</p>
         <?php else: $txtEc = ['conc' => 'Concertado', 'espera' => 'En espera de concertación', 'nada' => 'Sin declarar']; ?>
-        <p class="vacio acc-ayuda">Concertación del semestre <?php echo $semConc; ?> (T<?php echo $trimestre; ?>) entre cada facultad y la vicerrectoría. Concertado: la vicerrectoría puso su valor y se dio clic en Concertar · En espera: la facultad puso un valor y aún no se ha concertado · Sin declarar: la facultad no ha puesto ningún valor.</p>
+        <p class="vacio acc-ayuda">Concertación del trimestre <?php echo $trimestre; ?> (semestre <?php echo $semConc; ?>) entre cada facultad y la vicerrectoría. Concertado: la vicerrectoría puso su valor y se dio clic en Concertar · En espera: la facultad puso un valor y aún no se ha concertado · Sin declarar: la facultad no ha puesto ningún valor.</p>
         <?php foreach ($porFacultad as $g): ?>
         <details class="acc facc" data-t="<?php echo (int)$g['total']; ?>" data-conc="<?php echo (int)$g['conc']; ?>" data-espera="<?php echo (int)$g['espera']; ?>" data-nada="<?php echo (int)$g['nada']; ?>">
             <summary>
